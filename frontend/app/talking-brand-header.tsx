@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useState } from "react";
 
-import type { BookingPhase } from "./calendar-data";
+import { isHolidayNoticeActive, type BookingPhase } from "./calendar-data";
 import Link from "next/dist/client/link";
 
 type ReservationLite = {
@@ -59,7 +59,10 @@ export function TalkingBrandHeader({
         </button>
 
         <p className="talking-brand-kicker">{zh ? "猫头鹰提醒" : "Owl note"}</p>
-        {zh ? (
+        {/* TEMPORARY HOLIDAY CLOSE (remove after 2027-01-04) */}
+        {loggedIn && isHolidayNoticeActive() ? (
+          <HolidayMessage zh={zh} />
+        ) : zh ? (
           <ChineseMessage
             phase={phase}
             loggedIn={loggedIn}
@@ -82,6 +85,21 @@ export function TalkingBrandHeader({
         )}
       </div>
     </header>
+  );
+}
+
+// TEMPORARY HOLIDAY CLOSE (remove after 2027-01-04)
+function HolidayMessage({ zh }: { zh: boolean }) {
+  return zh ? (
+    <p className="talking-brand-text">
+      <strong>2026年12月21日至2027年1月3日</strong>期间学校放假，没有自习室答疑服务。
+    </p>
+  ) : (
+    <p className="talking-brand-text">
+      The school is closed for the holidays from{" "}
+      <strong>December 21, 2026 to January 3, 2027</strong>. There is no study room
+      Q&amp;A service during this period.
+    </p>
   );
 }
 

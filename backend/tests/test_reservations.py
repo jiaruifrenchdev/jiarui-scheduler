@@ -275,3 +275,28 @@ class ReservationRulesTests(unittest.TestCase):
             now=datetime(2026, 6, 4, 13, 0, tzinfo=TZ),
         )
         self.assertEqual(row["exam_type"], "TCF")
+
+    # TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01)
+    def test_holiday_close_blocks_dec21_through_jan1(self) -> None:
+        repo = FakeRepo(
+            [
+                make_slot("dec18", date(2026, 12, 18), date(2026, 12, 14)),
+                make_slot("dec21", date(2026, 12, 21), date(2026, 12, 21)),
+                make_slot("jan1", date(2027, 1, 1), date(2026, 12, 28)),
+            ]
+        )
+
+        create_reservation(
+            FakePayload(slot_id="dec18", topic="Speaking", exam_type="TEF"),
+            make_user("student"),
+            repo,
+            now=datetime(2026, 12, 10, 13, 0, tzinfo=TZ),
+        )
+        for slot_id, when in (
+            ("dec21", datetime(2026, 12, 17, 13, 0, tzinfo=TZ)),
+            ("jan1", datetime(2026, 12, 24, 13, 0, tzinfo=TZ)),
+        ):
+            with self.assertRaises(ReservationError) as ctx:
+                create_reservation(FakePayload(slot_id=slot_id, topic="Writing"), make_user(f"s-{slot_id}"), repo, now=when)
+            self.assertEqual(ctx.exception.status_code, 409)
+            self.assertIn("holidays", str(ctx.exception.detail))

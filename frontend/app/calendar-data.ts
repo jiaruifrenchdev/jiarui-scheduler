@@ -87,6 +87,28 @@ function dateFromKey(key: string) {
   return new Date(Date.UTC(year, month - 1, day, 12));
 }
 
+// --- TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01) ----------------------
+// Slots dated 2026-12-21 through 2027-01-01 (inclusive) cannot be booked.
+// To lift it, make this return false (or delete it and its usage in calendar-grid.tsx).
+// Mirrors `is_holiday_closed` in backend/app/reservations.py.
+export const HOLIDAY_CLOSE_START = "2026-12-21";
+export const HOLIDAY_CLOSE_END = "2027-01-01";
+
+export function isHolidayClosed(dayKey: string) {
+  return dayKey >= HOLIDAY_CLOSE_START && dayKey <= HOLIDAY_CLOSE_END;
+}
+
+// Holiday notice shown in the student owl message, from 2026-12-14 00:00 up to
+// (not including) 2027-01-04 00:00, Toronto time. Make this return false to hide it.
+export const HOLIDAY_NOTICE_START = "2026-12-14";
+export const HOLIDAY_NOTICE_END_EXCLUSIVE = "2027-01-04";
+
+export function isHolidayNoticeActive(date = getCalendarNow()) {
+  const todayKey = currentTorontoDateKey(date);
+  return todayKey >= HOLIDAY_NOTICE_START && todayKey < HOLIDAY_NOTICE_END_EXCLUSIVE;
+}
+// --- END TEMPORARY HOLIDAY CLOSE --------------------------------------------
+
 export function addDays(key: string, days: number) {
   const next = new Date(dateFromKey(key).getTime() + days * DAY_MS);
   return next.toISOString().slice(0, 10);

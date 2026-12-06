@@ -5,6 +5,8 @@ ONLY server-side (PROJECT_SPEC §10) — never exposed to the browser. We use it
 load a user's profile after their JWT has already been verified.
 """
 
+from __future__ import annotations
+
 from functools import lru_cache
 from typing import Any
 

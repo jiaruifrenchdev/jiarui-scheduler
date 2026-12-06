@@ -177,7 +177,7 @@ def forgot_password(payload: ForgotPasswordRequest) -> dict:
     return generic
 
 
-def _create_recovery_link(email: str) -> str | None:
+def _create_recovery_link(email: str) -> "str | None":
     """Mint a Supabase recovery token and return the /auth/confirm reset URL."""
     url = settings.supabase_url.rstrip("/")
     service_key = settings.supabase_service_role_key
