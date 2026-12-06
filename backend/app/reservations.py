@@ -46,6 +46,19 @@ def resolve_now(now: datetime | None = None) -> datetime:
     return now.astimezone(TORONTO_TZ)
 
 
+# --- TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01) ----------------------
+# Slots dated 2026-12-21 through 2027-01-01 (inclusive) cannot be booked.
+# To lift it, delete this block and the `is_holiday_closed` check in
+# `create_reservation` (or make the function return False).
+HOLIDAY_CLOSE_START = date(2026, 12, 21)
+HOLIDAY_CLOSE_END = date(2027, 1, 1)
+
+
+def is_holiday_closed(slot_date: date) -> bool:
+    return HOLIDAY_CLOSE_START <= slot_date <= HOLIDAY_CLOSE_END
+# --- END TEMPORARY HOLIDAY CLOSE --------------------------------------------
+
+
 class ReservationError(Exception):
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail)
@@ -323,6 +336,10 @@ def create_reservation(
     slot = repo.get_slot(payload.slot_id)
     if slot is None:
         raise ReservationError(404, "Slot not found")
+
+    # TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01)
+    if is_holiday_closed(slot.slot_date):
+        raise ReservationError(409, "booking closed for the holidays")
 
     window = booking_window_for_slot(slot, now=now)
     if window.phase in ("gap", "closed"):

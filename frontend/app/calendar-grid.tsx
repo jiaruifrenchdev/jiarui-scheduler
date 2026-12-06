@@ -13,6 +13,7 @@ import {
   examTypes,
   getBookingPhase,
   getCalendarNow,
+  isHolidayClosed,
   minutesToTime,
   topics,
   timeToMinutes,
@@ -258,9 +259,11 @@ export function CalendarGrid({
                 const isMine = Boolean(mine);
                 const isBooked = bookedSlotKeys.includes(`${slot.dayKey} ${slot.start}`);
                 const isPastDay = disablePastDays && slot.dayKey < todayKey;
+                // TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01)
+                const isHoliday = isHolidayClosed(slot.dayKey);
                 const dayLocked = !isMine && reservedDays.has(slot.dayKey);
                 const lockedOut = !isMine && (weekLocked || dayLocked || isBooked);
-                const selectable = canBook && !isPastDay && !isMine && !lockedOut;
+                const selectable = canBook && !isPastDay && !isHoliday && !isMine && !lockedOut;
                 
                 // Get reservation info if slot is booked
                 const slotKey = `${slot.dayKey} ${slot.start}`;
@@ -286,6 +289,8 @@ export function CalendarGrid({
                     ? `${bookedReservation.exam_type} · ${bookedReservation.topic}`
                   : isBooked
                     ? "Booked"
+                  : isHoliday
+                    ? "Holiday closed"
                   : !editable
                     ? "Open"
                   : lockedOut
@@ -295,7 +300,7 @@ export function CalendarGrid({
                   : "View only";
 
                 const publicViewBooked = isBooked && isPublicView && !isPastDay;
-                const classNames = `calendar-slot ${isSelected ? "is-selected" : ""} ${isPastDay ? "is-past-day" : ""} ${isPastDay && isMine ? "is-completed-booking" : ""} ${isMine ? "is-mine" : ""} ${publicViewBooked ? "admin-slot is-reserved" : isBooked ? "is-booked" : ""} ${lockedOut && !isBooked ? "is-locked" : ""}`;
+                const classNames = `calendar-slot ${isSelected ? "is-selected" : ""} ${isPastDay ? "is-past-day" : ""} ${isPastDay && isMine ? "is-completed-booking" : ""} ${isMine ? "is-mine" : ""} ${publicViewBooked ? "admin-slot is-reserved" : isBooked ? "is-booked" : ""} ${(lockedOut || isHoliday) && !isBooked ? "is-locked" : ""}`;
 
                 return (
                   <button
