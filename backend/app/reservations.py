@@ -46,19 +46,6 @@ def resolve_now(now: datetime | None = None) -> datetime:
     return now.astimezone(TORONTO_TZ)
 
 
-# --- TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01) ----------------------
-# Slots dated 2026-12-21 through 2027-01-01 (inclusive) cannot be booked.
-# To lift it, delete this block and the `is_holiday_closed` check in
-# `create_reservation` (or make the function return False).
-HOLIDAY_CLOSE_START = date(2026, 12, 21)
-HOLIDAY_CLOSE_END = date(2027, 1, 1)
-
-
-def is_holiday_closed(slot_date: date) -> bool:
-    return HOLIDAY_CLOSE_START <= slot_date <= HOLIDAY_CLOSE_END
-# --- END TEMPORARY HOLIDAY CLOSE --------------------------------------------
-
-
 class ReservationError(Exception):
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail)
@@ -134,12 +121,14 @@ class SupabaseReservationRepo:
         return int(resp.count or 0)
 
     def count_active_for_student_week(self, student_id: str, week_start: date) -> int:
+        week_end = week_start + timedelta(days=4)
         resp = (
             self.client.table("reservations")
-            .select("id, time_slots!inner(week_start)", count="exact")
+            .select("id", count="exact")
             .eq("student_id", student_id)
+            .gte("slot_date", week_start.isoformat())
+            .lte("slot_date", week_end.isoformat())
             .eq("status", "active")
-            .eq("time_slots.week_start", week_start.isoformat())
             .execute()
         )
         return int(resp.count or 0)
@@ -337,13 +326,12 @@ def create_reservation(
     if slot is None:
         raise ReservationError(404, "Slot not found")
 
-    # TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01)
-    if is_holiday_closed(slot.slot_date):
-        raise ReservationError(409, "booking closed for the holidays")
-
     window = booking_window_for_slot(slot, now=now)
     if window.phase in ("gap", "closed"):
         raise ReservationError(409, "booking closed")
+
+    if not user.profile.is_guaranteed:
+        raise ReservationError(403, "Study room booking is not available for your account")
 
     # Identity is resolved from the authenticated profile. The reservation table
     # stores student_id; full_name/wechat are joined from profiles when needed.

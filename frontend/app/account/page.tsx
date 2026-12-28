@@ -15,7 +15,7 @@ export default async function AccountPage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("full_name, email, phone, wechat")
+    .select("full_name, preferred_name, email, phone, wechat")
     .eq("id", user.id)
     .single();
 
@@ -33,6 +33,7 @@ export default async function AccountPage() {
           authEmail={user.email}
           profile={{
             full_name: profile?.full_name ?? null,
+            preferred_name: profile?.preferred_name ?? null,
             email: profile?.email ?? user.email ?? null,
             phone: profile?.phone ?? null,
             wechat: profile?.wechat ?? null,

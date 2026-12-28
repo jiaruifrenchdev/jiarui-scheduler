@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-import { AccountMenu } from "../account-menu";
-import { CalendarGrid, type MyReservation } from "../calendar-grid";
+import { type MyReservation } from "../calendar-grid";
 import { loadCalendarSlots } from "../calendar-schedule";
 import {
   addDays,
@@ -15,9 +14,8 @@ import {
   weekMondayForKey,
   weekRangeLabel,
 } from "../calendar-data";
-import { TalkingBrandHeader } from "../talking-brand-header";
-import { WeekNav } from "../week-nav";
 import AutoRefresh from "./auto-refresh";
+import { ReservationContent } from "./reservation-content";
 
 function keyToDate(key: string) {
   const [y, m, d] = key.split("-").map(Number);
@@ -40,12 +38,16 @@ export default async function ReservationPage({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("full_name, email, phone, wechat, role")
+    .select("full_name, preferred_name, email, phone, wechat, role, is_guaranteed")
     .eq("id", user.id)
     .single();
 
   if (profile?.role === "admin") {
-    redirect("/manage");
+    redirect("/admin-dashboard");
+  }
+
+  if (!profile?.is_guaranteed) {
+    redirect("/student-dashboard");
   }
 
   const now = getCalendarNow();
@@ -122,61 +124,33 @@ export default async function ReservationPage({
   const weekLabel = weekRangeLabel(slots);
 
   return (
-    <main className="scheduler-page">
+    <>
       <AutoRefresh />
-      <section className="scheduler-panel">
-        <TalkingBrandHeader
-          phase={phase}
-          loggedIn
-          reservations={myReservations}
-          comeBackLabel={comeBackLabel}
-          allDaysBooked={allDaysBooked}
-          weekLabel={weekLabel}
-          isCurrentWeekView={isCurrentWeekView}
-        />
-        <div className="scheduler-topbar">
-          <div>
-            <p className="eyebrow">Toronto time · {currentTorontoLabel(now)}</p>
-            <h1>{isDefaultWeek ? "Reserve next week" : "View week"}</h1>
-            <p className="scheduler-sub">
-              {weekRangeLabel(slots)} ·{" "}
-              {isDefaultWeek ? "30-minute office hours" : "read-only — booking is open for next week only"}
-            </p>
-          </div>
-          <div className="topbar-actions">
-            <AccountMenu
-              fallbackEmail={user.email}
-              profile={{
-                full_name: profile?.full_name ?? null,
-                email: profile?.email ?? user.email ?? null,
-                phone: profile?.phone ?? null,
-                wechat: profile?.wechat ?? null,
-              }}
-            />
-          </div>
-        </div>
-
-        <WeekNav
-          basePath="/reservation"
-          currentMonday={selectedMonday}
-          defaultMonday={defaultMonday}
-          minMonday={minMonday}
-          maxMonday={maxMonday}
-          rangeLabel={weekRangeLabel(slots)}
-        />
-
-        <CalendarGrid
-          slots={slots}
-          editable={isDefaultWeek}
-          myReservations={myReservations}
-          bookedSlotKeys={Array.from(bookedSlotKeys)}
-          disablePastDays
-          studentIdentity={{
-            fullName: profile?.full_name ?? null,
-            wechat: profile?.wechat ?? null,
-          }}
-        />
-      </section>
-    </main>
+      <ReservationContent
+        fallbackEmail={user.email}
+        profile={{
+          full_name: profile?.full_name ?? null,
+          preferred_name: profile?.preferred_name ?? null,
+          email: profile?.email ?? user.email ?? null,
+          phone: profile?.phone ?? null,
+          wechat: profile?.wechat ?? null,
+        }}
+        phase={phase}
+        myReservations={myReservations}
+        comeBackLabel={comeBackLabel}
+        allDaysBooked={allDaysBooked}
+        weekLabel={weekLabel}
+        isCurrentWeekView={isCurrentWeekView}
+        torontoLabel={currentTorontoLabel(now)}
+        isDefaultWeek={isDefaultWeek}
+        weekRangeLabelText={weekRangeLabel(slots)}
+        selectedMonday={selectedMonday}
+        defaultMonday={defaultMonday}
+        minMonday={minMonday}
+        maxMonday={maxMonday}
+        slots={slots}
+        bookedSlotKeys={Array.from(bookedSlotKeys)}
+      />
+    </>
   );
 }

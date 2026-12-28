@@ -1,9 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-import { AdminAccountMenu } from "../admin-account-menu";
-import { AdminReservationCalendar } from "./admin-reservation-calendar";
-import { AdminSlotTools } from "./admin-slot-tools";
+import { ManageContent } from "./manage-content";
 
 export default async function ManagePage() {
   const supabase = await createClient();
@@ -17,7 +15,7 @@ export default async function ManagePage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("full_name, email, phone, wechat, role")
+    .select("full_name, preferred_name, email, phone, wechat, role")
     .eq("id", user.id)
     .single();
 
@@ -26,28 +24,15 @@ export default async function ManagePage() {
   }
 
   return (
-    <main className="scheduler-page">
-      <section className="scheduler-panel">
-        <div className="scheduler-topbar">
-          <div>
-            <p className="eyebrow">Admin tools</p>
-            <h1>Manage</h1>
-            <p className="scheduler-sub">
-              Review who reserved each slot for the upcoming week, and manage the
-              CSV-generated time slots.
-            </p>
-          </div>
-          <div className="topbar-actions">
-            <AdminAccountMenu />
-          </div>
-        </div>
-
-        <h2 className="admin-section-title">Reservations</h2>
-        <AdminReservationCalendar />
-
-        <h2 className="admin-section-title admin-section-title-spaced">Time slots</h2>
-        <AdminSlotTools />
-      </section>
-    </main>
+    <ManageContent
+      fallbackEmail={user.email}
+      profile={{
+        full_name: profile?.full_name ?? null,
+        preferred_name: profile?.preferred_name ?? null,
+        email: profile?.email ?? user.email ?? null,
+        phone: profile?.phone ?? null,
+        wechat: profile?.wechat ?? null,
+      }}
+    />
   );
 }

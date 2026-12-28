@@ -4,22 +4,67 @@ This is scaffolding only — no domain features are implemented yet. It exposes
 a single ``/health`` endpoint so the dev server can be verified end-to-end.
 """
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from typing import Literal, Optional
+
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 import httpx
 
-from app.auth import get_current_user, require_active_user, require_admin
+from app.auth import get_current_user, require_active_user, require_admin, require_admin_or_teacher
 from app.config import get_settings
-from app.email import EmailError, send_password_reset_email, send_verification_email
+from app.courses import (
+    CourseValidationError,
+    assign_next_teacher_slot,
+    create_course,
+    create_course_material,
+    create_course_records,
+    delete_course_material,
+    delete_course_records,
+    enroll_student,
+    get_course,
+    get_course_students,
+    get_course_teacher,
+    get_course_teachers,
+    is_student_enrolled,
+    list_all_courses,
+    list_all_students,
+    list_all_teachers,
+    list_course_materials,
+    list_course_records,
+    list_courses_for_student,
+    list_courses_for_teacher,
+    remove_course_teacher,
+    set_course_drive_link,
+    set_course_record,
+    set_course_zoom_link,
+    set_student_guarantee,
+    unenroll_student,
+)
 from app.reservations import ReservationError, SupabaseReservationRepo, create_reservation
 from app.schemas import (
+    AssignTeacherRequest,
+    CourseCreate,
+    CourseMaterialOut,
+    CourseOut,
+    CourseRecordOut,
+    CourseStudentOut,
+    CourseTeacherOut,
+    CourseTeachersOut,
+    CreateCourseRecordsRequest,
     CurrentUser,
-    ForgotPasswordRequest,
+    EnrollStudentRequest,
     Profile,
+    RecordKind,
     RegisterCreate,
     ReservationCreate,
     ReservationOut,
+    SetCourseDriveLinkRequest,
+    SetCourseRecordRequest,
+    SetCourseZoomLinkRequest,
+    SetStudentGuaranteeRequest,
 )
+
+_MAX_MATERIAL_UPLOAD_BYTES = 25 * 1024 * 1024
 from app.slot_generator import cleanup_slots_before_current_month, generate_upcoming_months
 from app.slot_generator import preview_cleanup_slots_before_current_month, preview_upcoming_months
 from app.supabase_client import get_service_client
@@ -78,15 +123,7 @@ def read_identity(user: CurrentUser = Depends(get_current_user)) -> dict:
 
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register_user(payload: RegisterCreate) -> dict:
-    """Register a user and create a ready-to-use, confirmed account.
-
-    NOTE: Email verification is currently DISABLED — signup immediately creates
-    a confirmed account and sends no email. The Resend-based verification flow is
-    preserved (commented out below, plus the helpers it uses) so it can be turned
-    back on later. The Resend env vars (RESEND_API_KEY, EMAIL_FROM, FRONTEND_URL)
-    are intentionally kept; they're only used by the disabled block and by the
-    /auth/forgot-password endpoint.
-    """
+    """Create a confirmed Supabase Auth user without sending confirmation email."""
     client = get_service_client()
     conflicts = _registration_conflicts(
         payload.email,
@@ -97,123 +134,16 @@ def register_user(payload: RegisterCreate) -> dict:
     if any(conflicts.values()):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflicts)
 
-    # Auto-confirm: account is usable immediately, no email required.
     try:
         created = _create_confirmed_supabase_user(payload)
     except httpx.HTTPStatusError as exc:
         raise _registration_http_error(exc) from exc
+
     return {
         "id": created.get("id"),
         "email": created.get("email", payload.email),
-        "needs_verification": False,
         "message": "Account created. You can log in now.",
     }
-
-    # ------------------------------------------------------------------------
-    # EMAIL VERIFICATION (DISABLED) — re-enable by removing the early `return`
-    # above and uncommenting this block. It creates the user UNCONFIRMED and
-    # emails a Supabase confirmation link via Resend; login is blocked until the
-    # user clicks it. The frontend already handles the "email not confirmed"
-    # state and the confirmation page.
-    # ------------------------------------------------------------------------
-    # # Create the user unconfirmed AND mint the confirmation token in one call.
-    # try:
-    #     created, confirm_url = _create_unconfirmed_user_with_link(payload)
-    # except httpx.HTTPStatusError as exc:
-    #     raise _registration_http_error(exc) from exc
-    #
-    # user_id = created.get("id")
-    # try:
-    #     send_verification_email(
-    #         to=payload.email,
-    #         full_name=payload.full_name,
-    #         confirm_url=confirm_url,
-    #     )
-    # except EmailError as exc:
-    #     # Roll back the orphaned auth user so the email is free to retry.
-    #     if user_id:
-    #         _delete_supabase_user(user_id)
-    #     raise HTTPException(
-    #         status_code=status.HTTP_502_BAD_GATEWAY,
-    #         detail="Could not send the confirmation email. Please try again.",
-    #     ) from exc
-    #
-    # return {
-    #     "id": user_id,
-    #     "email": created.get("email", payload.email),
-    #     "needs_verification": True,
-    #     "message": "Account created. Check your email to confirm your address.",
-    # }
-
-
-@app.post("/auth/forgot-password")
-def forgot_password(payload: ForgotPasswordRequest) -> dict:
-    """Email a password-reset link (via Resend) if the account exists.
-
-    Always returns the same response regardless of whether the email is
-    registered, so this endpoint can't be used to enumerate accounts.
-    """
-    generic = {"message": "If an account exists, a reset link has been sent."}
-    if not settings.resend_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Email delivery is not configured",
-        )
-
-    try:
-        reset_url = _create_recovery_link(payload.email)
-    except httpx.HTTPStatusError:
-        # No such user (or Supabase declined) — stay generic, don't leak it.
-        return generic
-    if reset_url is None:
-        return generic
-
-    try:
-        send_password_reset_email(to=payload.email, reset_url=reset_url)
-    except EmailError:
-        # Don't reveal delivery problems tied to a specific address.
-        return generic
-
-    return generic
-
-
-def _create_recovery_link(email: str) -> "str | None":
-    """Mint a Supabase recovery token and return the /auth/confirm reset URL."""
-    url = settings.supabase_url.rstrip("/")
-    service_key = settings.supabase_service_role_key
-    if not url or not service_key:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Supabase service role is not configured",
-        )
-
-    frontend = settings.frontend_url.rstrip("/")
-    response = httpx.post(
-        f"{url}/auth/v1/admin/generate_link",
-        headers={
-            "apikey": service_key,
-            "Authorization": f"Bearer {service_key}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "type": "recovery",
-            "email": email,
-            "redirect_to": f"{frontend}/auth/confirm",
-        },
-        timeout=30.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-
-    token_hash = body.get("hashed_token")
-    if not token_hash:
-        return None
-    verify_type = body.get("verification_type") or "recovery"
-    # The confirm route forwards a verified `recovery` link to /reset-password.
-    return (
-        f"{frontend}/auth/confirm"
-        f"?token_hash={token_hash}&type={verify_type}&next=/reset-password"
-    )
 
 
 def _registration_conflicts(
@@ -264,85 +194,13 @@ def _create_confirmed_supabase_user(payload: RegisterCreate) -> dict:
                 "full_name": payload.full_name,
                 "phone": payload.phone,
                 "wechat": payload.wechat,
+                "preferred_name": payload.preferred_name,
             },
         },
         timeout=30.0,
     )
     response.raise_for_status()
     return response.json()
-
-
-def _create_unconfirmed_user_with_link(payload: RegisterCreate) -> tuple[dict, str]:
-    """Create an unconfirmed Supabase user and return (user, confirmation_url).
-
-    Uses the admin ``generate_link`` endpoint with type ``signup``: it creates
-    the auth user (still unconfirmed) and returns a ``hashed_token`` for the
-    confirmation. We hand that token to the frontend's existing /auth/confirm
-    route, which calls supabase.auth.verifyOtp({ type, token_hash }).
-    """
-    url = settings.supabase_url.rstrip("/")
-    service_key = settings.supabase_service_role_key
-    if not url or not service_key:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Supabase service role is not configured",
-        )
-
-    frontend = settings.frontend_url.rstrip("/")
-    response = httpx.post(
-        f"{url}/auth/v1/admin/generate_link",
-        headers={
-            "apikey": service_key,
-            "Authorization": f"Bearer {service_key}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "type": "signup",
-            "email": payload.email,
-            "password": payload.password,
-            "data": {
-                "full_name": payload.full_name,
-                "phone": payload.phone,
-                "wechat": payload.wechat,
-            },
-            "redirect_to": f"{frontend}/auth/confirm",
-        },
-        timeout=30.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-
-    token_hash = body.get("hashed_token")
-    if not token_hash:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Supabase did not return a confirmation token",
-        )
-    # `signup` is the verification type for an account-confirmation token.
-    verify_type = body.get("verification_type") or "signup"
-    confirm_url = (
-        f"{frontend}/auth/confirm"
-        f"?token_hash={token_hash}&type={verify_type}&next=/"
-    )
-    return body, confirm_url
-
-
-def _delete_supabase_user(user_id: str) -> None:
-    """Best-effort delete of an auth user (used to roll back a failed signup)."""
-    url = settings.supabase_url.rstrip("/")
-    service_key = settings.supabase_service_role_key
-    try:
-        httpx.delete(
-            f"{url}/auth/v1/admin/users/{user_id}",
-            headers={
-                "apikey": service_key,
-                "Authorization": f"Bearer {service_key}",
-            },
-            timeout=30.0,
-        )
-    except httpx.HTTPError:
-        # Nothing more we can do here; surface the original failure to the user.
-        pass
 
 
 def _registration_http_error(exc: httpx.HTTPStatusError) -> HTTPException:
@@ -353,7 +211,7 @@ def _registration_http_error(exc: httpx.HTTPStatusError) -> HTTPException:
 
     message = str(body.get("message") or body.get("error") or "Could not create account")
     lowered = message.lower()
-    if "already" in lowered and ("email" in lowered or "registered" in lowered):
+    if "already" in lowered and "email" in lowered:
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"email_taken": True, "phone_taken": False, "wechat_taken": False},
@@ -443,6 +301,344 @@ def get_calendar_view_reservations(
     
     reservations = SupabaseReservationRepo().get_reservations_with_student_info(start, end)
     return {"reservations": reservations}
+
+
+@app.get("/admin/courses", response_model=list[CourseOut])
+def admin_list_courses(user: CurrentUser = Depends(require_admin)) -> list[dict]:
+    """List every course (including archived), newest embedded start date
+    first. Queried fresh on every request, so an admin sees the current
+    state of the table on every dashboard load/login."""
+    return list_all_courses()
+
+
+@app.post("/admin/courses", response_model=CourseOut, status_code=status.HTTP_201_CREATED)
+def admin_create_course(
+    payload: CourseCreate, user: CurrentUser = Depends(require_admin)
+) -> dict:
+    """Create a course. Enforces the same exam/course-type pairing rule the
+    create-course dropdown enforces client-side (§ see app.courses).
+    `teacher_id` is optional and may be null."""
+    try:
+        return create_course(
+            payload.exam_type, payload.course_type, payload.start_date, payload.teacher_id
+        )
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.get("/admin/teachers", response_model=list[CourseTeacherOut])
+def admin_list_teachers(user: CurrentUser = Depends(require_admin)) -> list[dict]:
+    """List every teacher, alphabetically by full name — used to populate the
+    (optional) teacher dropdown on the create-course form."""
+    return list_all_teachers()
+
+
+@app.get("/admin/courses/{course_id}", response_model=CourseOut)
+def admin_get_course(course_id: str, user: CurrentUser = Depends(require_admin_or_teacher)) -> dict:
+    """Return a single course by id. Shared by the admin and teacher dashboards."""
+    course = get_course(course_id)
+    if course is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    return course
+
+
+@app.patch("/admin/courses/{course_id}/zoom-link", response_model=CourseOut)
+def admin_set_course_zoom_link(
+    course_id: str,
+    payload: SetCourseZoomLinkRequest,
+    user: CurrentUser = Depends(require_admin),
+) -> dict:
+    """Set the live-class link for a course (courses.zoom_link)."""
+    try:
+        return set_course_zoom_link(course_id, payload.zoom_link)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.patch("/admin/courses/{course_id}/drive-link", response_model=CourseOut)
+def admin_set_course_drive_link(
+    course_id: str,
+    payload: SetCourseDriveLinkRequest,
+    user: CurrentUser = Depends(require_admin),
+) -> dict:
+    """Set the recording link for a course (courses.drive_link)."""
+    try:
+        return set_course_drive_link(course_id, payload.drive_link)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.get("/admin/courses/{course_id}/teacher", response_model=Optional[CourseTeacherOut])
+def admin_get_course_teacher(
+    course_id: str, user: CurrentUser = Depends(require_admin_or_teacher)
+) -> Optional[dict]:
+    """Return the assigned teacher for a course, or null if unassigned."""
+    return get_course_teacher(course_id)
+
+
+@app.get("/admin/courses/{course_id}/teachers", response_model=CourseTeachersOut)
+def admin_get_course_teachers(
+    course_id: str, user: CurrentUser = Depends(require_admin)
+) -> dict:
+    """Return both teacher slots (teacher + co_teacher) for the admin course
+    detail page, which needs to know each slot's fill state to decide
+    whether to show an "Add teacher" button."""
+    return get_course_teachers(course_id)
+
+
+@app.post("/admin/courses/{course_id}/teacher", status_code=status.HTTP_200_OK)
+def admin_assign_course_teacher(
+    course_id: str,
+    payload: AssignTeacherRequest,
+    user: CurrentUser = Depends(require_admin),
+) -> dict:
+    """Assign a teacher to whichever teacher slot on this course is empty
+    (primary first, then co-teacher) — see app.courses.assign_next_teacher_slot."""
+    try:
+        return assign_next_teacher_slot(course_id, payload.teacher_id)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.delete("/admin/courses/{course_id}/teachers/{slot}", status_code=status.HTTP_200_OK)
+def admin_remove_course_teacher(
+    course_id: str,
+    slot: Literal["teacher", "co_teacher"],
+    user: CurrentUser = Depends(require_admin),
+) -> dict:
+    """Clear one teacher slot on a course back to null — the "delete" choice
+    in the admin's remove-teacher confirmation popup."""
+    try:
+        return remove_course_teacher(course_id, slot)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.get("/admin/courses/{course_id}/students", response_model=list[CourseStudentOut])
+def admin_get_course_students(
+    course_id: str, user: CurrentUser = Depends(require_admin_or_teacher)
+) -> list[dict]:
+    """Return the students enrolled in a course."""
+    return get_course_students(course_id)
+
+
+@app.post("/admin/courses/{course_id}/students", status_code=status.HTTP_201_CREATED)
+def admin_enroll_course_student(
+    course_id: str,
+    payload: EnrollStudentRequest,
+    user: CurrentUser = Depends(require_admin),
+) -> dict:
+    """Enroll a student in a course — the "add" side of the admin course
+    detail page's manage-students popup."""
+    try:
+        return enroll_student(course_id, payload.student_id)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.delete(
+    "/admin/courses/{course_id}/students/{student_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def admin_unenroll_course_student(
+    course_id: str,
+    student_id: str,
+    user: CurrentUser = Depends(require_admin),
+) -> None:
+    """Remove a student's enrollment — the "remove" side of the admin course
+    detail page's manage-students popup."""
+    try:
+        unenroll_student(course_id, student_id)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.get("/admin/courses/{course_id}/materials", response_model=list[CourseMaterialOut])
+def admin_list_course_materials(
+    course_id: str, user: CurrentUser = Depends(require_admin_or_teacher)
+) -> list[dict]:
+    """List a course's materials. Shared by the admin and teacher dashboards."""
+    return list_course_materials(course_id)
+
+
+@app.post(
+    "/admin/courses/{course_id}/materials",
+    response_model=CourseMaterialOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def admin_upload_course_material(
+    course_id: str,
+    file: UploadFile = File(...),
+    user: CurrentUser = Depends(require_admin_or_teacher),
+) -> dict:
+    """Upload a file to the course-materials bucket and record it — the
+    upload control in the admin and teacher course detail pages' materials
+    sections."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File is empty.")
+    if len(content) > _MAX_MATERIAL_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File exceeds the 25MB upload limit.",
+        )
+
+    try:
+        return create_course_material(
+            course_id,
+            file.filename or "file",
+            content,
+            file.content_type or "application/octet-stream",
+            user.id,
+        )
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.delete(
+    "/admin/courses/{course_id}/materials/{material_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def admin_delete_course_material(
+    course_id: str,
+    material_id: str,
+    user: CurrentUser = Depends(require_admin),
+) -> None:
+    """Delete a course material — the "remove" control in the admin course
+    detail page's materials section. Admin-only: teachers can upload
+    materials but not delete them."""
+    try:
+        delete_course_material(course_id, material_id)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.get("/admin/courses/{course_id}/records", response_model=dict[str, list[CourseRecordOut]])
+def admin_list_course_records(
+    course_id: str, user: CurrentUser = Depends(require_admin_or_teacher)
+) -> dict[str, list[dict]]:
+    """Return every attendance/homework record for a course, grouped by kind
+    ({"attendance": [...], "homework": [...]}, either list empty if that kind
+    hasn't been created yet). Shared by the admin and teacher dashboards —
+    both see and edit the exact same rows for a course. Used to restore the
+    attendance grid after a refresh."""
+    return list_course_records(course_id)
+
+
+@app.post("/admin/courses/{course_id}/records", response_model=dict[str, list[CourseRecordOut]])
+def admin_create_course_records(
+    course_id: str,
+    payload: CreateCourseRecordsRequest,
+    user: CurrentUser = Depends(require_admin),
+) -> dict[str, list[dict]]:
+    """Bulk-create the attendance/homework grid for a course — the "Create a
+    record" modal on the admin course detail page's attendance section.
+    Creates one row per enrolled student x per class session (1..session
+    count), including sessions that haven't happened yet. Admin-only:
+    teachers can record attendance/homework but not create or delete the
+    table itself."""
+    try:
+        return create_course_records(course_id, payload.kinds, payload.session_count, user.id)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.delete(
+    "/admin/courses/{course_id}/records/{kind}", status_code=status.HTTP_204_NO_CONTENT
+)
+def admin_delete_course_records(
+    course_id: str,
+    kind: RecordKind,
+    user: CurrentUser = Depends(require_admin),
+) -> None:
+    """Delete every attendance/homework row for a course — the "Delete
+    table" control on the admin course detail page's attendance section.
+    Admin-only: teachers can record attendance/homework but not create or
+    delete the table itself."""
+    delete_course_records(course_id, kind)
+
+
+@app.patch(
+    "/admin/courses/{course_id}/records/{kind}/{record_id}", response_model=CourseRecordOut
+)
+def admin_set_course_record(
+    course_id: str,
+    kind: RecordKind,
+    record_id: str,
+    payload: SetCourseRecordRequest,
+    user: CurrentUser = Depends(require_admin_or_teacher),
+) -> dict:
+    """Toggle a single attendance/homework checkbox cell in the grid. Shared
+    by the admin and teacher dashboards — both edit the exact same rows."""
+    try:
+        return set_course_record(course_id, kind, record_id, payload.is_checked, user.id)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.get("/admin/students", response_model=list[CourseStudentOut])
+def admin_list_students(user: CurrentUser = Depends(require_admin)) -> list[dict]:
+    """List every student, alphabetically by full name — used to populate
+    the "add a student" dropdown on the manage-students popup."""
+    return list_all_students()
+
+
+@app.patch("/admin/students/{student_id}", status_code=status.HTTP_200_OK)
+def admin_set_student_guarantee(
+    student_id: str,
+    payload: SetStudentGuaranteeRequest,
+    user: CurrentUser = Depends(require_admin),
+) -> dict:
+    """Set a student's guaranteed-pass flag — the checkbox behind the edit
+    icon next to each enrolled student in the manage-students popup. This
+    edits profiles.is_guaranteed directly, independent of any one course."""
+    try:
+        return set_student_guarantee(student_id, payload.is_guaranteed)
+    except CourseValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
+
+
+@app.get("/teacher/courses", response_model=list[CourseOut])
+def list_my_taught_courses(user: CurrentUser = Depends(require_admin_or_teacher)) -> list[dict]:
+    """List non-archived courses where the current user is teacher or co-teacher."""
+    return list_courses_for_teacher(user.id)
+
+
+@app.get("/student/courses", response_model=list[CourseOut])
+def list_my_enrolled_courses(user: CurrentUser = Depends(require_active_user)) -> list[dict]:
+    """List non-archived courses the current user is enrolled in."""
+    return list_courses_for_student(user.id)
+
+
+@app.get("/student/courses/{course_id}", response_model=CourseOut)
+def get_my_enrolled_course(
+    course_id: str, user: CurrentUser = Depends(require_active_user)
+) -> dict:
+    """Return a single enrolled course by id."""
+    if not is_student_enrolled(course_id, user.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    course = get_course(course_id)
+    if course is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    return course
+
+
+@app.get("/student/courses/{course_id}/teacher", response_model=Optional[CourseTeacherOut])
+def get_my_enrolled_course_teacher(
+    course_id: str, user: CurrentUser = Depends(require_active_user)
+) -> Optional[dict]:
+    """Return the teacher for an enrolled course, or null if unassigned."""
+    if not is_student_enrolled(course_id, user.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    return get_course_teacher(course_id)
+
+
+@app.get("/student/courses/{course_id}/materials", response_model=list[CourseMaterialOut])
+def get_my_enrolled_course_materials(
+    course_id: str, user: CurrentUser = Depends(require_active_user)
+) -> list[dict]:
+    """List materials for an enrolled course."""
+    if not is_student_enrolled(course_id, user.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    return list_course_materials(course_id)
 
 
 @app.post("/admin/time-slots/generate")

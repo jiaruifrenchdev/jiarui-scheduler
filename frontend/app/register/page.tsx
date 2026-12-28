@@ -6,16 +6,19 @@ import { useState } from "react";
 
 import { BrandHeader } from "../brand-header";
 import { EyeIcon, EyeOffIcon } from "../eye-icons";
+import { LanguageProvider, useLanguage } from "../i18n/language-context";
+import { LanguageSwitcher } from "../language-switcher";
+import { registerDictionaries } from "../i18n/translations";
 
 type FieldErrors = Partial<
-  Record<"email" | "fullName" | "phone" | "wechat" | "password" | "confirm", string>
+  Record<"email" | "firstName" | "lastName" | "phone" | "wechat" | "password" | "confirm", string>
 >;
 
 const WECHAT_ID_REGEX = /^[A-Za-z][A-Za-z0-9_-]{5,19}$/;
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
 function hasChineseCharacters(value: string) {
-  return /[\u3400-\u4DBF\u4E00-\u9FFF]/.test(value);
+  return /[㐀-䶿一-鿿]/.test(value);
 }
 
 function isValidWeChatId(value: string) {
@@ -27,20 +30,31 @@ function isValidEmail(value: string) {
 }
 
 export default function RegisterPage() {
+  return (
+    <LanguageProvider>
+      <RegisterForm />
+    </LanguageProvider>
+  );
+}
+
+function RegisterForm() {
+  const { locale } = useLanguage();
+  const t = registerDictionaries[locale];
+
   const [form, setForm] = useState({
     email: "",
-    fullName: "",
+    firstName: "",
+    lastName: "",
+    preferredName: "",
     phone: "",
     wechat: "",
     password: "",
     confirm: "",
   });
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [zh, setZh] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
-  const [needsVerify, setNeedsVerify] = useState(false);
 
   const update =
     (key: keyof typeof form) =>
@@ -54,7 +68,7 @@ export default function RegisterPage() {
           ...prev,
           wechat: trimmed
             ? hasChineseCharacters(trimmed) || !isValidWeChatId(trimmed)
-              ? "WeChat ID must be 6-20 characters, use letters, numbers, underscores or hyphens, and start with a letter."
+              ? t.errors.wechatInvalid
               : undefined
             : undefined,
         }));
@@ -64,11 +78,7 @@ export default function RegisterPage() {
         const trimmed = nextValue.trim();
         setErrors((prev) => ({
           ...prev,
-          email: trimmed
-            ? !isValidEmail(trimmed)
-              ? "Please enter a valid email address."
-              : undefined
-            : undefined,
+          email: trimmed ? (!isValidEmail(trimmed) ? t.errors.emailInvalid : undefined) : undefined,
         }));
       }
     };
@@ -76,18 +86,17 @@ export default function RegisterPage() {
   function validate(): FieldErrors {
     const e: FieldErrors = {};
     const emailValue = form.email.trim();
-    if (!emailValue) e.email = "Email is required.";
-    else if (!isValidEmail(emailValue)) e.email = "Please enter a valid email address.";
-    if (!form.fullName.trim()) e.fullName = "Legal full name is required.";
-    if (!form.phone.trim()) e.phone = "Phone number is required.";
+    if (!emailValue) e.email = t.errors.emailRequired;
+    else if (!isValidEmail(emailValue)) e.email = t.errors.emailInvalid;
+    if (!form.firstName.trim()) e.firstName = t.errors.firstNameRequired;
+    if (!form.lastName.trim()) e.lastName = t.errors.lastNameRequired;
+    if (!form.phone.trim()) e.phone = t.errors.phoneRequired;
     const wechatValue = form.wechat.trim();
-    if (!wechatValue) e.wechat = "WeChat ID is required.";
+    if (!wechatValue) e.wechat = t.errors.wechatRequired;
     else if (hasChineseCharacters(wechatValue) || !isValidWeChatId(wechatValue))
-      e.wechat = "WeChat ID must be 6-20 characters, use letters, numbers, underscores or hyphens, and start with a letter.";
-    if (form.password.length < 8)
-      e.password = "Password must be at least 8 characters.";
-    if (form.confirm !== form.password)
-      e.confirm = "Passwords do not match.";
+      e.wechat = t.errors.wechatInvalid;
+    if (form.password.length < 8) e.password = t.errors.passwordTooShort;
+    if (form.confirm !== form.password) e.confirm = t.errors.passwordMismatch;
     return e;
   }
 
@@ -111,9 +120,10 @@ export default function RegisterPage() {
           body: JSON.stringify({
             email: form.email.trim(),
             password: form.password,
-            full_name: form.fullName.trim(),
+            full_name: `${form.firstName.trim()} ${form.lastName.trim()}`,
             phone: form.phone.trim(),
             wechat: form.wechat.trim(),
+            preferred_name: form.preferredName.trim() || null,
           }),
         },
       );
@@ -122,28 +132,21 @@ export default function RegisterPage() {
       if (response.status === 409 && body?.detail) {
         const c = body.detail;
         setErrors({
-          email: c.email_taken ? "This email is already registered." : undefined,
-          phone: c.phone_taken ? "This phone number is already in use." : undefined,
-          wechat: c.wechat_taken ? "This WeChat ID is already in use." : undefined,
+          email: c.email_taken ? t.errors.emailTaken : undefined,
+          phone: c.phone_taken ? t.errors.phoneTaken : undefined,
+          wechat: c.wechat_taken ? t.errors.wechatTaken : undefined,
         });
         return;
       }
 
       if (!response.ok) {
-        setGeneralError(
-          typeof body?.detail === "string"
-            ? body.detail
-            : "Could not create your account. Please try again.",
-        );
+        setGeneralError(typeof body?.detail === "string" ? body.detail : t.errors.createFailed);
         return;
       }
 
-      setNeedsVerify(Boolean(body?.needs_verification));
       setDone(true);
     } catch {
-      setGeneralError(
-        "Could not reach the registration server. Please try again in a moment.",
-      );
+      setGeneralError(t.errors.networkError);
     } finally {
       setLoading(false);
     }
@@ -153,26 +156,16 @@ export default function RegisterPage() {
     return (
       <main className="auth-wrap">
         <div className="card">
+          <LanguageSwitcher />
           <BrandHeader />
-          <h1 className="card-title">
-            {needsVerify ? "Confirm your email" : "Account created"}
-          </h1>
+          <h1 className="card-title">{t.doneTitle}</h1>
           <p className="card-sub">
-            {needsVerify ? (
-              <>
-                We sent a confirmation link to <strong>{form.email}</strong>.
-                Click it to activate your account, then log in. Check your spam
-                folder if you don&apos;t see it within a few minutes.
-              </>
-            ) : (
-              <>
-                Your account for <strong>{form.email}</strong> is ready. You can
-                log in now.
-              </>
-            )}
+            {t.doneBodyPrefix}
+            <strong>{form.email}</strong>
+            {t.doneBodySuffix}
           </p>
           <Link href="/login" className="btn btn-primary">
-            Go to login
+            {t.goToLogin}
           </Link>
         </div>
       </main>
@@ -182,9 +175,10 @@ export default function RegisterPage() {
   return (
     <main className="auth-wrap">
       <form className="card card-wide" onSubmit={onSubmit} noValidate>
+        <LanguageSwitcher />
         <BrandHeader />
-        <h1 className="card-title">Create your account</h1>
-        <p className="card-sub">Register to reserve exam-prep office hours.</p>
+        <h1 className="card-title">{t.title}</h1>
+        <p className="card-sub">{t.subtitle}</p>
 
         <div className="owl-note" role="note">
           <Image
@@ -196,112 +190,103 @@ export default function RegisterPage() {
             aria-hidden="true"
           />
           <div className="owl-note-bubble">
-            <button
-              type="button"
-              className="owl-lang-toggle"
-              onClick={() => setZh((v) => !v)}
-              aria-label={zh ? "Switch to English" : "切换到中文"}
-            >
-              {zh ? "EN" : "中文"}
-            </button>
-            {zh ? (
-              <>
-                <p className="owl-note-head">咕咕！飞走之前，听我一句——</p>
-                <ul className="owl-note-list">
-                  <li>
-                    <strong>姓名、邮箱、微信号</strong> 是我们核对预约的关键信息。
-                  </li>
-                  <li>
-                    请 <strong>仔细填写并确认无误</strong>，注册后不易更改。
-                  </li>
-                </ul>
-              </>
-            ) : (
-              <>
-                <p className="owl-note-head">Hoot! Before you fly off —</p>
-                <ul className="owl-note-list">
-                  <li>
-                    Your <strong>name, email, and WeChat ID</strong> are how we
-                    match you to your reservation.
-                  </li>
-                  <li>
-                    <strong>Double-check them</strong> — they can&apos;t be
-                    easily changed later.
-                  </li>
-                </ul>
-              </>
-            )}
+            <p className="owl-note-head">{t.owlKicker}</p>
+            <ul className="owl-note-list">
+              <li>
+                {t.owlBullet1Prefix}
+                <strong>{t.owlBullet1Strong}</strong>
+                {t.owlBullet1Suffix}
+              </li>
+              <li>
+                {t.owlBullet2Prefix}
+                <strong>{t.owlBullet2Strong}</strong>
+                {t.owlBullet2Suffix}
+              </li>
+            </ul>
           </div>
         </div>
 
         {generalError && <div className="alert alert-error">{generalError}</div>}
 
         <div className="field-grid">
+          <div className="field-row">
+            <Field
+              label={t.firstNameLabel}
+              value={form.firstName}
+              onChange={update("firstName")}
+              error={errors.firstName}
+              placeholder={t.namePlaceholder}
+              autoComplete="given-name"
+            />
+            <Field
+              label={t.lastNameLabel}
+              value={form.lastName}
+              onChange={update("lastName")}
+              error={errors.lastName}
+              placeholder={t.namePlaceholder}
+              autoComplete="family-name"
+            />
+            <Field
+              label={t.preferredNameLabel}
+              value={form.preferredName}
+              onChange={update("preferredName")}
+              placeholder={t.preferredNamePlaceholder}
+              autoComplete="nickname"
+            />
+            <Field
+              label={t.phoneLabel}
+              value={form.phone}
+              onChange={update("phone")}
+              error={errors.phone}
+              placeholder={t.phonePlaceholder}
+              autoComplete="tel"
+            />
+          </div>
+          <div className="field-row">
+            <Field
+              label={t.emailLabel}
+              type="email"
+              value={form.email}
+              onChange={update("email")}
+              error={errors.email}
+              placeholder={t.emailPlaceholder}
+              autoComplete="email"
+            />
+            <Field
+              label={t.wechatLabel}
+              value={form.wechat}
+              onChange={update("wechat")}
+              error={errors.wechat}
+              placeholder={t.wechatPlaceholder}
+              autoComplete="username"
+            />
+          </div>
           <Field
-            label="Legal full name"
-            labelZh="姓名"
-            value={form.fullName}
-            onChange={update("fullName")}
-            error={errors.fullName}
-            placeholder="As on your ID"
-            autoComplete="name"
-          />
-          <Field
-            label="Email"
-            labelZh="邮箱"
-            type="email"
-            value={form.email}
-            onChange={update("email")}
-            error={errors.email}
-            placeholder="you@example.com"
-            autoComplete="email"
-          />
-          <Field
-            label="Phone number"
-            labelZh="电话号码"
-            value={form.phone}
-            onChange={update("phone")}
-            error={errors.phone}
-            placeholder="+1 416 555 0123"
-            autoComplete="tel"
-          />
-          <Field
-            label="WeChat ID"
-            labelZh="微信号"
-            value={form.wechat}
-            onChange={update("wechat")}
-            error={errors.wechat}
-            placeholder="your_wechat_id"
-            autoComplete="username"
-          />
-          <Field
-            label="Password"
-            labelZh="密码"
+            label={t.passwordLabel}
             type="password"
             value={form.password}
             onChange={update("password")}
             error={errors.password}
-            placeholder="At least 8 characters"
+            placeholder={t.passwordPlaceholder}
             autoComplete="new-password"
           />
           <Field
-            label="Confirm password"
-            labelZh="确认密码"
+            label={t.confirmLabel}
             type="password"
             value={form.confirm}
             onChange={update("confirm")}
             error={errors.confirm}
-            placeholder="Re-enter your password"
+            placeholder={t.confirmPlaceholder}
             autoComplete="new-password"
           />
         </div>
 
         <button className="btn btn-primary" type="submit" disabled={loading}>
-          {loading ? "Creating account…" : "Create account"}
+          {loading ? t.submitting : t.submit}
         </button>
 
         <p className="foot-note">
-          Already have an account? <Link href="/login" className="link">Log in</Link>
+          {t.haveAccount} <Link href="/login" className="link">{t.logIn}</Link>
         </p>
       </form>
     </main>
@@ -310,13 +295,11 @@ export default function RegisterPage() {
 
 function Field({
   label,
-  labelZh,
   error,
   type,
   ...props
 }: {
   label: string;
-  labelZh?: string;
   error?: string;
 } & React.InputHTMLAttributes<HTMLInputElement>) {
   const [reveal, setReveal] = useState(false);
@@ -325,10 +308,7 @@ function Field({
 
   return (
     <div className="field">
-      <label className="label">
-        {label}
-        {labelZh && <span className="label-zh"> / {labelZh}</span>}
-      </label>
+      <label className="label">{label}</label>
       <div className={isPassword ? "input-reveal" : undefined}>
         <input
           className="input"

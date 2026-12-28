@@ -14,6 +14,8 @@ import {
   timeToMinutes,
   topics,
 } from "../calendar-data";
+import { useLanguage } from "../i18n/language-context";
+import { manageDictionaries, reservationDictionaries } from "../i18n/translations";
 
 type SlotRow = {
   id: string;
@@ -69,15 +71,17 @@ function clock(value: string): string {
   return value.slice(0, 5);
 }
 
-function friendlyError(message: string): string {
-  if (/one_active_per_slot/i.test(message)) return "This slot is already reserved.";
-  if (/one_active_per_student_per_day/i.test(message))
-    return "That student already has a reservation on this day.";
-  if (/exam_type/i.test(message)) return "Please choose TEF or TCF for this Friday slot.";
-  return message || "Something went wrong.";
+function friendlyError(message: string, md: (typeof manageDictionaries)["en"]): string {
+  if (/one_active_per_slot/i.test(message)) return md.resvErrSlotTaken;
+  if (/one_active_per_student_per_day/i.test(message)) return md.resvErrStudentDayTaken;
+  if (/exam_type/i.test(message)) return md.resvErrExamTypeRequired;
+  return message || md.resvErrGeneric;
 }
 
 export function AdminReservationCalendar() {
+  const { locale } = useLanguage();
+  const md = manageDictionaries[locale];
+  const rd = reservationDictionaries[locale];
   // The week students are currently booking, anchored to the calendar "now"
   // (which honours NEXT_PUBLIC_TEST_NOW from .env), is the default. Admins can
   // navigate to other weeks; the data effect below refetches whenever it changes.
@@ -128,9 +132,7 @@ export function AdminReservationCalendar() {
       if (cancelled) return;
 
       if (slotRes.error || resvRes.error) {
-        setError(
-          slotRes.error?.message ?? resvRes.error?.message ?? "Could not load the calendar.",
-        );
+        setError(slotRes.error?.message ?? resvRes.error?.message ?? md.resvErrGeneric);
       } else {
         setSlots((slotRes.data ?? []) as SlotRow[]);
         setReservations((resvRes.data ?? []) as unknown as Reservation[]);
@@ -194,28 +196,28 @@ export function AdminReservationCalendar() {
       <div className="admin-resv-bar">
         <div className="admin-resv-week">
           <p className="popover-kicker">
-            {weekMonday === defaultMonday ? "Upcoming bookable week" : "Viewing week"}
+            {weekMonday === defaultMonday ? md.resvUpcomingWeek : md.resvViewingWeek}
           </p>
           <strong>{rangeLabel}</strong>
         </div>
-        <nav className="week-nav" aria-label="Calendar week navigation">
+        <nav className="week-nav" aria-label={rd.weekNavAria}>
           <button
             type="button"
             className="week-nav-btn"
-            onClick={() => setWeekMonday((m) => (m <= minMonday ? minMonday : shiftKey(m, -7)))}
+            onClick={() => setWeekMonday((prev) => (prev <= minMonday ? minMonday : shiftKey(prev, -7)))}
             disabled={disablePrev}
-            aria-label="Previous week"
+            aria-label={rd.weekNavPrevAria}
           >
-            ← Prev
+            {rd.weekNavPrev}
           </button>
           <button
             type="button"
             className="week-nav-btn"
-            onClick={() => setWeekMonday((m) => (m >= maxMonday ? maxMonday : shiftKey(m, 7)))}
+            onClick={() => setWeekMonday((prev) => (prev >= maxMonday ? maxMonday : shiftKey(prev, 7)))}
             disabled={disableNext}
-            aria-label="Next week"
+            aria-label={rd.weekNavNextAria}
           >
-            Next →
+            {rd.weekNavNext}
           </button>
           {weekMonday !== defaultMonday && (
             <button
@@ -223,23 +225,23 @@ export function AdminReservationCalendar() {
               className="week-nav-reset"
               onClick={() => setWeekMonday(defaultMonday)}
             >
-              Back to current bookable week
+              {rd.weekNavBackToCurrent}
             </button>
           )}
         </nav>
         <span className="admin-resv-count">
-          {activeCount} reservation{activeCount === 1 ? "" : "s"}
+          {activeCount === 1
+            ? md.resvCountSingular.replace("{n}", String(activeCount))
+            : md.resvCountPlural.replace("{n}", String(activeCount))}
         </span>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
-        <p className="admin-empty-state">Loading the week…</p>
+        <p className="admin-empty-state">{md.resvLoadingWeek}</p>
       ) : !slots.length ? (
-        <p className="admin-empty-state">
-          No slots generated for this week. Use “Generate next two months” first, or pick another week.
-        </p>
+        <p className="admin-empty-state">{md.resvNoSlotsGenerated}</p>
       ) : (
         <div className="calendar-shell">
           <aside className="time-rail" aria-hidden="true">
@@ -283,7 +285,7 @@ export function AdminReservationCalendar() {
                         {reservation ? (
                           <>
                             <span className="slot-type admin-slot-name">
-                              {reservation.profiles?.full_name || "Unknown student"}
+                              {reservation.profiles?.full_name || md.resvUnknownStudent}
                             </span>
                             <span className="slot-status">
                               {reservation.exam_type} · {reservation.topic}
@@ -292,7 +294,7 @@ export function AdminReservationCalendar() {
                         ) : (
                           <>
                             <span className="slot-type">{label}</span>
-                            <span className="admin-slot-open">+ Add entry</span>
+                            <span className="admin-slot-open">{md.resvAddEntry}</span>
                           </>
                         )}
                       </button>
@@ -332,6 +334,9 @@ function ReservationPanel({
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const { locale } = useLanguage();
+  const md = manageDictionaries[locale];
+  const rd = reservationDictionaries[locale];
   const { slot } = panel;
   const flexible = slot.exam_type === null;
   const existing = panel.mode === "edit" ? panel.reservation : null;
@@ -362,7 +367,7 @@ function ReservationPanel({
   async function save() {
     setError(null);
     if (panel.mode === "add" && !studentId) {
-      setError("Please choose a student.");
+      setError(md.resvChooseStudentError);
       return;
     }
     setBusy(true);
@@ -376,7 +381,7 @@ function ReservationPanel({
         exam_type: examValue,
       });
       if (insertError) {
-        setError(friendlyError(insertError.message));
+        setError(friendlyError(insertError.message, md));
         setBusy(false);
         return;
       }
@@ -386,7 +391,7 @@ function ReservationPanel({
         .update({ topic, exam_type: examValue })
         .eq("id", existing!.id);
       if (updateError) {
-        setError(friendlyError(updateError.message));
+        setError(friendlyError(updateError.message, md));
         setBusy(false);
         return;
       }
@@ -405,7 +410,7 @@ function ReservationPanel({
       .delete()
       .eq("id", existing.id);
     if (deleteError) {
-      setError(friendlyError(deleteError.message));
+      setError(friendlyError(deleteError.message, md));
       setBusy(false);
       return;
     }
@@ -425,35 +430,35 @@ function ReservationPanel({
         <div className="modal-head">
           <div>
             <p className="popover-kicker">
-              {panel.mode === "add" ? "Add reservation" : "Edit reservation"}
+              {panel.mode === "add" ? md.resvAddReservation : md.resvEditReservationKicker}
             </p>
             <h2 id="admin-resv-title">
               {labelForKey(slot.slot_date)} · {clock(slot.start_time)}–{clock(slot.end_time)}
             </h2>
           </div>
-          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+          <button type="button" className="modal-close" onClick={onClose} aria-label={md.resvClose}>
             x
           </button>
         </div>
 
         {panel.mode === "edit" && existing && (
           <div className="admin-resv-identity">
-            <p className="popover-kicker">Reserved by</p>
+            <p className="popover-kicker">{md.resvReservedBy}</p>
             <dl>
               <div>
-                <dt>Name</dt>
+                <dt>{md.resvNameLabel}</dt>
                 <dd>{existing.profiles?.full_name || "—"}</dd>
               </div>
               <div>
-                <dt>WeChat</dt>
+                <dt>{md.resvWechatLabel}</dt>
                 <dd>{existing.profiles?.wechat || "—"}</dd>
               </div>
               <div>
-                <dt>Email</dt>
+                <dt>{md.resvEmailLabel}</dt>
                 <dd>{existing.profiles?.email || "—"}</dd>
               </div>
               <div>
-                <dt>Phone</dt>
+                <dt>{md.resvPhoneLabel}</dt>
                 <dd>{existing.profiles?.phone || "—"}</dd>
               </div>
             </dl>
@@ -470,14 +475,14 @@ function ReservationPanel({
                 }
               }}
             >
-              <span className="label">Student</span>
+              <span className="label">{md.resvStudentLabel}</span>
               <input
                 type="text"
                 className="input"
                 role="combobox"
                 aria-expanded={studentOpen}
                 aria-autocomplete="list"
-                placeholder="Select a student…"
+                placeholder={md.resvSelectStudentPlaceholder}
                 value={studentQuery}
                 onFocus={() => setStudentOpen(true)}
                 onChange={(e) => {
@@ -495,7 +500,7 @@ function ReservationPanel({
               {studentOpen && (
                 <ul className="student-combobox-list" role="listbox">
                   {filteredStudents.length === 0 ? (
-                    <li className="student-combobox-empty">No students found</li>
+                    <li className="student-combobox-empty">{md.resvNoStudentsFound}</li>
                   ) : (
                     filteredStudents.map((s) => (
                       <li key={s.id}>
@@ -523,7 +528,7 @@ function ReservationPanel({
           )}
 
           <label className="field compact-field">
-            <span className="label">Topic</span>
+            <span className="label">{rd.gridTopicLabel}</span>
             <select className="input" value={topic} onChange={(e) => setTopic(e.target.value as Topic)}>
               {topics.map((t) => (
                 <option key={t}>{t}</option>
@@ -532,7 +537,7 @@ function ReservationPanel({
           </label>
 
           <label className="field compact-field">
-            <span className="label">Course</span>
+            <span className="label">{rd.gridCourseLabel}</span>
             <select
               className="input"
               value={examValue}
@@ -550,15 +555,15 @@ function ReservationPanel({
 
         <div className="modal-actions admin-resv-actions">
           <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
-            {busy ? "Saving…" : panel.mode === "add" ? "Add reservation" : "Save changes"}
+            {busy ? md.resvSaving : panel.mode === "add" ? md.resvAddReservation : md.resvSaveChanges}
           </button>
           {panel.mode === "edit" && (
             <button type="button" className="btn btn-danger" onClick={remove} disabled={busy}>
-              Delete
+              {md.resvDelete}
             </button>
           )}
           <button type="button" className="secondary-link modal-secondary" onClick={onClose}>
-            Cancel
+            {md.resvCancel}
           </button>
         </div>
       </div>

@@ -3,6 +3,9 @@
 import { useState } from "react";
 
 import { createClient } from "@/lib/supabase/client";
+import { useLanguage } from "../i18n/language-context";
+import { manageDictionaries } from "../i18n/translations";
+import { renderTemplate } from "../i18n/render-template";
 
 type ActionKind = "generate" | "cleanup";
 
@@ -37,6 +40,8 @@ type ActionResult = {
 };
 
 export function AdminSlotTools() {
+  const { locale } = useLanguage();
+  const md = manageDictionaries[locale];
   const [loadingAction, setLoadingAction] = useState<ActionKind | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
@@ -55,7 +60,7 @@ export function AdminSlotTools() {
 
     const token = await getToken();
     if (!token) {
-      setResult({ ok: false, message: "Please log in again before using admin tools." });
+      setResult({ ok: false, message: md.toolsLoginAgain });
       setLoadingAction(null);
       return;
     }
@@ -67,7 +72,7 @@ export function AdminSlotTools() {
       );
       const data = await response.json().catch(() => null);
       if (!response.ok) {
-        setResult({ ok: false, message: data?.detail ?? "Could not load preview." });
+        setResult({ ok: false, message: data?.detail ?? md.toolsPreviewLoadFailed });
         return;
       }
 
@@ -83,7 +88,7 @@ export function AdminSlotTools() {
         });
       }
     } catch {
-      setResult({ ok: false, message: "Could not reach the backend admin API." });
+      setResult({ ok: false, message: md.toolsNetworkError });
     } finally {
       setLoadingAction(null);
     }
@@ -95,7 +100,7 @@ export function AdminSlotTools() {
 
     const token = await getToken();
     if (!token) {
-      setResult({ ok: false, message: "Please log in again before using admin tools." });
+      setResult({ ok: false, message: md.toolsLoginAgain });
       setLoadingAction(null);
       return;
     }
@@ -110,18 +115,18 @@ export function AdminSlotTools() {
       );
       const data = await response.json().catch(() => null);
       if (!response.ok) {
-        setResult({ ok: false, message: data?.detail ?? "Admin action failed." });
+        setResult({ ok: false, message: data?.detail ?? md.toolsActionFailed });
         return;
       }
 
       setPreview(null);
       setResult(
         action === "generate"
-          ? { ok: true, message: `Generated ${data.weeks_count} target weeks from the CSV schedule.` }
-          : { ok: true, message: `Cleaned up ${data.deleted_count} past slot rows.` },
+          ? { ok: true, message: md.toolsGeneratedResult.replace("{n}", String(data.weeks_count)) }
+          : { ok: true, message: md.toolsCleanedResult.replace("{n}", String(data.deleted_count)) },
       );
     } catch {
-      setResult({ ok: false, message: "Could not reach the backend admin API." });
+      setResult({ ok: false, message: md.toolsNetworkError });
     } finally {
       setLoadingAction(null);
     }
@@ -130,35 +135,30 @@ export function AdminSlotTools() {
   return (
     <div className="admin-tool-grid">
       <section className="admin-tool-card">
-        <p className="popover-kicker">CSV to Supabase</p>
-        <h2>Generate next two months</h2>
-        <p>
-          Reads <strong>frontend/app/time-slots.csv</strong> and previews the weeks
-          before creating missing slot rows.
-        </p>
+        <p className="popover-kicker">{md.toolsCsvKicker}</p>
+        <h2>{md.toolsGenerateTitle}</h2>
+        <p>{renderTemplate(md.toolsGenerateDesc)}</p>
         <button
           className="btn btn-primary"
           type="button"
           onClick={() => requestPreview("generate")}
           disabled={loadingAction !== null}
         >
-          {loadingAction === "generate" ? "Loading preview..." : "Preview generated slots"}
+          {loadingAction === "generate" ? md.toolsLoadingPreview : md.toolsPreviewGeneratedSlots}
         </button>
       </section>
 
       <section className="admin-tool-card danger-zone">
-        <p className="popover-kicker">Past months</p>
-        <h2>Clean up old slots</h2>
-        <p>
-          Shows all slot rows before the current month, then lets you confirm deletion.
-        </p>
+        <p className="popover-kicker">{md.toolsPastMonthsKicker}</p>
+        <h2>{md.toolsCleanupTitle}</h2>
+        <p>{md.toolsCleanupDesc}</p>
         <button
           className="btn btn-danger"
           type="button"
           onClick={() => requestPreview("cleanup")}
           disabled={loadingAction !== null}
         >
-          {loadingAction === "cleanup" ? "Loading preview..." : "Show past slots"}
+          {loadingAction === "cleanup" ? md.toolsLoadingPreview : md.toolsShowPastSlots}
         </button>
       </section>
 
@@ -180,26 +180,26 @@ export function AdminSlotTools() {
             <div className="modal-head">
               <div>
                 <p className="popover-kicker">
-                  {preview.type === "generate" ? "Generation preview" : "Cleanup preview"}
+                  {preview.type === "generate" ? md.toolsGenerationPreviewKicker : md.toolsCleanupPreviewKicker}
                 </p>
                 <h2 id="admin-preview-title">
-                  {preview.type === "generate" ? "Generated weeks" : "Past slots safe to erase"}
+                  {preview.type === "generate" ? md.toolsGeneratedWeeksTitle : md.toolsPastSlotsSafeTitle}
                 </h2>
               </div>
               <button
                 type="button"
                 className="modal-close"
                 onClick={() => setPreview(null)}
-                aria-label="Close"
+                aria-label={md.resvClose}
               >
                 x
               </button>
             </div>
 
             {preview.type === "generate" ? (
-              <GeneratePreview weeks={preview.weeks} />
+              <GeneratePreview weeks={preview.weeks} md={md} />
             ) : (
-              <CleanupPreview preview={preview} />
+              <CleanupPreview preview={preview} md={md} />
             )}
 
             <div className="modal-actions admin-confirm-actions">
@@ -214,19 +214,19 @@ export function AdminSlotTools() {
                 }
               >
                 {loadingAction
-                  ? "Working..."
+                  ? md.toolsWorking
                   : preview.type === "generate"
                     ? preview.weeks.some((week) => !week.exists)
-                      ? "Confirm generation"
-                      : "All weeks already exist"
-                    : "Confirm cleanup"}
+                      ? md.toolsConfirmGeneration
+                      : md.toolsAllWeeksExist
+                    : md.toolsConfirmCleanup}
               </button>
               <button
                 type="button"
                 className="secondary-link modal-secondary"
                 onClick={() => setPreview(null)}
               >
-                Cancel
+                {md.resvCancel}
               </button>
             </div>
           </div>
@@ -236,9 +236,15 @@ export function AdminSlotTools() {
   );
 }
 
-function GeneratePreview({ weeks }: { weeks: GenerateWeek[] }) {
+function GeneratePreview({
+  weeks,
+  md,
+}: {
+  weeks: GenerateWeek[];
+  md: (typeof manageDictionaries)["en"];
+}) {
   if (!weeks.length) {
-    return <p className="admin-empty-state">No target weeks found for the next two months.</p>;
+    return <p className="admin-empty-state">{md.toolsNoTargetWeeks}</p>;
   }
 
   const newCount = weeks.filter((week) => !week.exists).length;
@@ -247,8 +253,11 @@ function GeneratePreview({ weeks }: { weeks: GenerateWeek[] }) {
     <>
       <p className="admin-preview-summary">
         {newCount > 0
-          ? `${newCount} new week${newCount === 1 ? "" : "s"} to generate. Weeks already in the database are locked.`
-          : "Every week in this range already exists in the database — nothing to generate."}
+          ? (newCount === 1 ? md.toolsNewWeeksSingular : md.toolsNewWeeksPlural).replace(
+              "{n}",
+              String(newCount),
+            )
+          : md.toolsAllWeeksExistNote}
       </p>
       <ul className="admin-preview-list">
         {weeks.map((week) => (
@@ -256,19 +265,13 @@ function GeneratePreview({ weeks }: { weeks: GenerateWeek[] }) {
             key={week.week_start}
             className={week.exists ? "preview-week-exists" : undefined}
             data-exists={week.exists || undefined}
-            title={
-              week.exists
-                ? "These slots already exist in the database and cannot be regenerated."
-                : undefined
-            }
+            title={week.exists ? md.toolsExistsTitle : undefined}
           >
-            <span>
-              Week of <strong>{week.week_start}</strong>
-            </span>
+            <span>{renderTemplate(md.toolsWeekOf, { week: week.week_start })}</span>
             {week.exists ? (
-              <span className="exists-badge">Already exists</span>
+              <span className="exists-badge">{md.toolsAlreadyExists}</span>
             ) : (
-              <span>{week.slots_count} slots</span>
+              <span>{md.toolsSlotsCount.replace("{n}", String(week.slots_count))}</span>
             )}
           </li>
         ))}
@@ -277,23 +280,30 @@ function GeneratePreview({ weeks }: { weeks: GenerateWeek[] }) {
   );
 }
 
-function CleanupPreview({ preview }: { preview: Extract<PreviewState, { type: "cleanup" }> }) {
+function CleanupPreview({
+  preview,
+  md,
+}: {
+  preview: Extract<PreviewState, { type: "cleanup" }>;
+  md: (typeof manageDictionaries)["en"];
+}) {
   if (!preview.slots_count) {
-    return <p className="admin-empty-state">No past slots before {preview.cutoff}.</p>;
+    return <p className="admin-empty-state">{md.toolsNoPastSlots.replace("{cutoff}", preview.cutoff)}</p>;
   }
 
   return (
     <>
       <div className="cleanup-summary">
-        <strong>{preview.slots_count}</strong> slot rows before {preview.cutoff}
+        {renderTemplate(md.toolsSlotRowsBefore, {
+          n: String(preview.slots_count),
+          cutoff: preview.cutoff,
+        })}
       </div>
       <ul className="admin-preview-list">
         {preview.months.map((month) => (
           <li key={month.month}>
-            <span>
-              Month <strong>{month.month}</strong>
-            </span>
-            <span>{month.slots_count} slots</span>
+            <span>{renderTemplate(md.toolsMonthLabel, { month: month.month })}</span>
+            <span>{md.toolsSlotsCount.replace("{n}", String(month.slots_count))}</span>
           </li>
         ))}
       </ul>
@@ -308,9 +318,7 @@ function CleanupPreview({ preview }: { preview: Extract<PreviewState, { type: "c
           </div>
         ))}
       </div>
-      {preview.slots.length > 60 && (
-        <p className="admin-empty-state">Showing first 60 rows only.</p>
-      )}
+      {preview.slots.length > 60 && <p className="admin-empty-state">{md.toolsShowingFirst60}</p>}
     </>
   );
 }

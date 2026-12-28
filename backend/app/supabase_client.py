@@ -4,9 +4,7 @@ The service-role client bypasses RLS and has full database access, so it is used
 ONLY server-side (PROJECT_SPEC §10) — never exposed to the browser. We use it to
 load a user's profile after their JWT has already been verified.
 """
-
 from __future__ import annotations
-
 from functools import lru_cache
 from typing import Any
 

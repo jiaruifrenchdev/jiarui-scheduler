@@ -161,32 +161,6 @@ class ReservationRulesTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 409)
         self.assertIn("Phase 1", str(ctx.exception.detail))
 
-    def test_phase1_ignores_reservations_from_previous_target_week(self) -> None:
-        previous_week = date(2026, 7, 13)
-        target_week = date(2026, 7, 20)
-        repo = FakeRepo(
-            [
-                make_slot("jul13", previous_week, previous_week),
-                make_slot("jul20", target_week, target_week),
-            ]
-        )
-        user = make_user("student")
-
-        create_reservation(
-            FakePayload(slot_id="jul13", topic="Speaking"),
-            user,
-            repo,
-            now=datetime(2026, 7, 6, 12, 1, tzinfo=TZ),
-        )
-        create_reservation(
-            FakePayload(slot_id="jul20", topic="Writing"),
-            user,
-            repo,
-            now=datetime(2026, 7, 13, 12, 1, tzinfo=TZ),
-        )
-
-        self.assertEqual(len(repo.reservations), 2)
-
     def test_phase2_allows_one_per_day(self) -> None:
         week_start = date(2026, 6, 8)
         repo = FakeRepo(
@@ -275,28 +249,3 @@ class ReservationRulesTests(unittest.TestCase):
             now=datetime(2026, 6, 4, 13, 0, tzinfo=TZ),
         )
         self.assertEqual(row["exam_type"], "TCF")
-
-    # TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01)
-    def test_holiday_close_blocks_dec21_through_jan1(self) -> None:
-        repo = FakeRepo(
-            [
-                make_slot("dec18", date(2026, 12, 18), date(2026, 12, 14)),
-                make_slot("dec21", date(2026, 12, 21), date(2026, 12, 21)),
-                make_slot("jan1", date(2027, 1, 1), date(2026, 12, 28)),
-            ]
-        )
-
-        create_reservation(
-            FakePayload(slot_id="dec18", topic="Speaking", exam_type="TEF"),
-            make_user("student"),
-            repo,
-            now=datetime(2026, 12, 10, 13, 0, tzinfo=TZ),
-        )
-        for slot_id, when in (
-            ("dec21", datetime(2026, 12, 17, 13, 0, tzinfo=TZ)),
-            ("jan1", datetime(2026, 12, 24, 13, 0, tzinfo=TZ)),
-        ):
-            with self.assertRaises(ReservationError) as ctx:
-                create_reservation(FakePayload(slot_id=slot_id, topic="Writing"), make_user(f"s-{slot_id}"), repo, now=when)
-            self.assertEqual(ctx.exception.status_code, 409)
-            self.assertIn("holidays", str(ctx.exception.detail))

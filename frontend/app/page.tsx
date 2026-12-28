@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-import { BrandHeader } from "./brand-header";
+import { HomeContent } from "./home-content";
 
 export default async function Home() {
   const supabase = await createClient();
@@ -17,33 +16,14 @@ export default async function Home() {
       .eq("id", user.id)
       .single();
 
-    redirect(profile?.role === "admin" ? "/manage" : "/reservation");
+    redirect(
+  profile?.role === "teacher"
+    ? "/teacher-dashboard"
+    : profile?.role === "admin"
+      ? "/admin-dashboard"
+      : "/student-dashboard"
+);
   }
 
-  return (
-    <main className="auth-wrap">
-      <div className="card">
-        <BrandHeader />
-        <h1 className="card-title">
-          <span className="brand">Online Study Platform </span>
-        </h1>
-
-        <p className="card-sub">
-          Book TEF / TCF office-hour slots for next week. The owl keeps the
-          rules short; you choose the time first.
-        </p>
-        <div className="home-actions">
-          <Link href="/login" className="btn btn-primary">
-            Log in
-          </Link>
-          <Link href="/register" className="link">
-            Create an account
-          </Link>
-          {/* <Link href="/calender-view" className="link">
-            View next week calendar
-          </Link> */}
-        </div>
-      </div>
-    </main>
-  );
+  return <HomeContent />;
 }

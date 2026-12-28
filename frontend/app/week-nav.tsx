@@ -2,6 +2,24 @@ import Link from "next/link";
 
 import { addDays } from "./calendar-data";
 
+export type WeekNavLabels = {
+  weekNavPrev: string;
+  weekNavNext: string;
+  weekNavPrevAria: string;
+  weekNavNextAria: string;
+  weekNavAria: string;
+  weekNavBackToCurrent: string;
+};
+
+const DEFAULT_LABELS: WeekNavLabels = {
+  weekNavPrev: "← Prev",
+  weekNavNext: "Next →",
+  weekNavPrevAria: "Previous week",
+  weekNavNextAria: "Next week",
+  weekNavAria: "Calendar week navigation",
+  weekNavBackToCurrent: "Back to current bookable week",
+};
+
 type Props = {
   // Page the nav lives on, e.g. "/reservation" — the selected week is carried
   // in the `week` query param (Monday key) so the server component can refetch.
@@ -16,6 +34,7 @@ type Props = {
   maxMonday: string;
   // Human label for the shown week, e.g. "Jun 1 - Jun 5".
   rangeLabel: string;
+  labels?: Partial<WeekNavLabels>;
 };
 
 export function WeekNav({
@@ -25,7 +44,9 @@ export function WeekNav({
   minMonday,
   maxMonday,
   rangeLabel,
+  labels,
 }: Props) {
+  const t = { ...DEFAULT_LABELS, ...labels };
   const prevMonday = addDays(currentMonday, -7);
   const nextMonday = addDays(currentMonday, 7);
   const isDefault = currentMonday === defaultMonday;
@@ -35,29 +56,29 @@ export function WeekNav({
   const nextHref = nextMonday > maxMonday ? maxMonday : nextMonday;
 
   return (
-    <nav className="week-nav" aria-label="Calendar week navigation">
+    <nav className="week-nav" aria-label={t.weekNavAria}>
       {disablePrev ? (
         <span className="week-nav-btn is-disabled" aria-disabled="true">
-          ← Prev
+          {t.weekNavPrev}
         </span>
       ) : (
-        <Link className="week-nav-btn" href={`${basePath}?week=${prevHref}`} aria-label="Previous week">
-          ← Prev
+        <Link className="week-nav-btn" href={`${basePath}?week=${prevHref}`} aria-label={t.weekNavPrevAria}>
+          {t.weekNavPrev}
         </Link>
       )}
       <span className="week-nav-range">{rangeLabel}</span>
       {disableNext ? (
         <span className="week-nav-btn is-disabled" aria-disabled="true">
-          Next →
+          {t.weekNavNext}
         </span>
       ) : (
-        <Link className="week-nav-btn" href={`${basePath}?week=${nextHref}`} aria-label="Next week">
-          Next →
+        <Link className="week-nav-btn" href={`${basePath}?week=${nextHref}`} aria-label={t.weekNavNextAria}>
+          {t.weekNavNext}
         </Link>
       )}
       {!isDefault && (
         <Link className="week-nav-reset" href={basePath}>
-          Back to current bookable week
+          {t.weekNavBackToCurrent}
         </Link>
       )}
     </nav>

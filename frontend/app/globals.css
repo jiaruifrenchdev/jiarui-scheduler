@@ -143,6 +143,83 @@ body {
   border-radius: 2px;
 }
 
+/* ---- Language switcher (EN / 中文 / FR) ---- */
+.language-switcher {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 1.1rem;
+}
+
+.language-switcher-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.22rem 0.7rem;
+  border: 1px solid rgba(0, 85, 164, 0.24);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--bleu);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.language-switcher-trigger:hover {
+  background: rgba(0, 85, 164, 0.08);
+}
+
+.language-switcher-caret {
+  font-size: 0.6rem;
+  transition: transform 0.15s ease;
+}
+
+.language-switcher[data-open="true"] .language-switcher-caret {
+  transform: rotate(180deg);
+}
+
+.language-switcher-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 0.1rem;
+  min-width: 6rem;
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(20, 33, 61, 0.14);
+}
+
+.language-switcher-option {
+  display: block;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.language-switcher-option:hover {
+  background: rgba(0, 85, 164, 0.08);
+}
+
+.language-switcher-option.is-active {
+  background: var(--bleu);
+  color: #fff;
+}
+
 /* ---- Auth layout ---- */
 .auth-wrap {
   min-height: calc(100dvh - 2.9rem);
@@ -209,6 +286,41 @@ body {
   font-size: 0.82rem;
   font-weight: 550;
   color: var(--ink);
+}
+
+.name-pair {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.name-pair-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* A full-width row of fields inside .field-grid (e.g. register page: name +
+   preferred name + phone on one row, email + WeChat on the next). Each
+   .field child shrinks to share the row equally, matching .name-pair. */
+.field-row {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.field-row > .field {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+@media (max-width: 34rem) {
+  .field-row {
+    flex-direction: column;
+  }
 }
 
 .label-zh {
@@ -318,6 +430,83 @@ body {
   background: var(--rouge-deep);
 }
 
+/* Plain black-bordered button — the "Update" style used next to the zoom
+   link / recording link inputs. Kept as a shared class (rather than the
+   inline styles those buttons used before) so future one-off buttons can
+   reuse the same look. */
+.btn-plain {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border: 1px solid black;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn-plain:disabled,
+.btn-plain.is-disabled {
+  cursor: default;
+}
+
+/* ---- Attendance / homework record grid (admin course detail page) ---- */
+.attendance-table-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+.attendance-table-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.attendance-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.attendance-tabs .btn-plain.is-active {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.attendance-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.attendance-table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.attendance-table th,
+.attendance-table td {
+  border: 1px solid var(--border);
+  padding: 0.35rem 0.6rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.attendance-table thead th {
+  background: var(--canvas);
+  font-weight: 600;
+}
+
+.attendance-table tbody th {
+  text-align: left;
+  font-weight: 550;
+  background: var(--canvas);
+}
+
 /* ---- Week navigation ---- */
 .week-nav {
   display: flex;
@@ -413,6 +602,11 @@ body {
   gap: 0.5rem;
   font-size: 0.85rem;
   color: var(--ink);
+}
+
+.checkbox-row-hint {
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
 .checkbox-row input {
@@ -618,6 +812,10 @@ body {
   justify-content: flex-end;
 }
 
+.topbar-actions .language-switcher {
+  margin-bottom: 0;
+}
+
 .topbar-actions .btn,
 .compact-action {
   width: auto;
@@ -700,6 +898,296 @@ body {
   background: #eef6ff;
 }
 
+.course-detail-teacher-badge {
+  cursor: default;
+}
+
+.course-detail-teacher-badge:hover {
+  border-color: rgba(0, 85, 164, 0.28);
+  background: #f8fbff;
+}
+
+/* Admin-only override: these badges are clickable (they open a "remove
+   teacher" popup), so restore the normal .account-info-trigger affordance
+   the plain .course-detail-teacher-badge above deliberately turns off for
+   the read-only teacher/student views. */
+.course-detail-teacher-badge.is-removable {
+  cursor: pointer;
+}
+
+.course-detail-teacher-badge.is-removable:hover {
+  border-color: var(--bleu);
+  background: #eef6ff;
+}
+
+/* ---- Student dashboard toolbar ---- */
+.dashboard-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(0, 85, 164, 0.05), rgba(255, 255, 255, 0) 55%), #ffffff;
+  overflow: hidden;
+}
+
+.dashboard-toolbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(
+    to right,
+    var(--bleu) 0 33.33%,
+    #ffffff 33.33% 66.66%,
+    var(--rouge) 66.66% 100%
+  );
+}
+
+.dashboard-toolbar-below {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dashboard-toolbar-below .language-switcher {
+  margin-bottom: 0.35rem;
+}
+
+.dashboard-toolbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.dashboard-wordmark {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--bleu-deep);
+}
+
+.dashboard-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dashboard-nav-link {
+  padding: 0.45rem 0.85rem;
+  border-radius: 9px;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.dashboard-nav-link:hover {
+  background: rgba(0, 85, 164, 0.08);
+  color: var(--bleu);
+}
+
+.dashboard-nav-link.is-active {
+  background: var(--bleu);
+  color: #fff;
+}
+
+.dashboard-courses {
+  padding: 1.5rem;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--muted);
+}
+
+.dashboard-courses + .dashboard-courses {
+  margin-top: 1rem;
+}
+
+.dashboard-courses h1,
+.dashboard-courses h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dashboard-courses-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dashboard-courses-header h2 {
+  margin: 0;
+}
+
+.dashboard-courses-header .btn {
+  width: auto;
+}
+
+.course-materials-upload-btn {
+  margin-top: 0.25rem;
+}
+
+.course-detail-teacher-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.course-detail-students-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.course-detail-students-header h1 {
+  margin: 0;
+}
+
+.icon-btn {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  color: var(--bleu);
+  border-color: var(--bleu);
+}
+
+.enrollment-remove-btn {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--muted);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.enrollment-remove-btn:hover {
+  color: var(--rouge);
+  border-color: rgba(239, 65, 53, 0.4);
+}
+
+.manage-students-section-title {
+  margin: 1rem 0 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.manage-students-section-title:first-of-type {
+  margin-top: 0;
+}
+
+.manage-students-add-row {
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.manage-students-add-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.manage-students-add-row .btn {
+  width: auto;
+}
+
+/* Enrolled-student row: a name+actions line, plus an optional collapsible
+   checkbox line underneath when its edit icon is toggled open. Overrides
+   the plain .admin-preview-list li's row layout to stack vertically. */
+.manage-students-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.manage-students-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.manage-students-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+}
+
+.guarantee-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.85rem;
+  font-weight: 550;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.course-detail-back-link {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+}
+
+.course-detail-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.course-detail-modules {
+  flex: 1;
+  min-width: 0;
+}
+
+.course-detail-students {
+  flex: 0 0 280px;
+}
+
+.dashboard-course-link {
+  display: block;
+  margin: -0.65rem -0.75rem;
+  padding: 0.65rem 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dashboard-course-link:hover {
+  color: var(--bleu);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -763,6 +1251,69 @@ body {
 .modal-close:hover {
   color: var(--rouge);
   border-color: rgba(239, 65, 53, 0.4);
+}
+
+.schedule-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.weekday-toggle-group {
+  display: flex;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.weekday-toggle {
+  width: 2.15rem;
+  height: 2.15rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.weekday-toggle:hover:not(.is-selected) {
+  border-color: var(--bleu);
+}
+
+.weekday-toggle.is-selected {
+  background: var(--bleu);
+  border-color: var(--bleu);
+  color: #fff;
+}
+
+.schedule-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.schedule-add-row {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--muted);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.schedule-add-row:hover {
+  color: var(--bleu);
+  border-color: rgba(0, 85, 164, 0.4);
 }
 
 .info-list {
@@ -1115,6 +1666,10 @@ body {
   align-items: center;
 }
 
+.create-course-actions {
+  justify-content: flex-end;
+}
+
 .student-combobox {
   position: relative;
 }
@@ -1251,21 +1806,6 @@ body {
     linear-gradient(90deg, rgba(0, 85, 164, 0.06), rgba(255, 255, 255, 0) 42%),
     #ffffff;
   overflow: hidden;
-}
-
-.talking-brand-header::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  background: linear-gradient(
-    to right,
-    var(--bleu) 0 33.33%,
-    #ffffff 33.33% 66.66%,
-    var(--rouge) 66.66% 100%
-  );
 }
 
 .talking-brand-mark {
@@ -1819,9 +2359,14 @@ body {
   }
 
   .scheduler-topbar,
-  .topbar-actions {
+  .topbar-actions,
+  .dashboard-toolbar {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .dashboard-toolbar-brand {
+    justify-content: space-between;
   }
 
   .account-menu,
@@ -1844,6 +2389,15 @@ body {
 
   .admin-tool-grid {
     grid-template-columns: 1fr;
+  }
+
+  .course-detail-columns {
+    flex-direction: column;
+  }
+
+  .course-detail-students {
+    flex-basis: auto;
+    width: 100%;
   }
 
   .info-list div {

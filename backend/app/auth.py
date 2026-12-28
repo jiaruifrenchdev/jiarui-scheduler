@@ -187,3 +187,15 @@ def require_admin(
             detail="Admin access required",
         )
     return user
+
+
+def require_admin_or_teacher(
+    user: CurrentUser = Depends(require_active_user),
+) -> CurrentUser:
+    """Require an active admin or teacher (for shared course-detail views)."""
+    if user.role not in ("admin", "teacher"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin or teacher access required",
+        )
+    return user

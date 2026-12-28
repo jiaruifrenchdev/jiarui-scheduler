@@ -13,11 +13,88 @@ import {
   examTypes,
   getBookingPhase,
   getCalendarNow,
-  isHolidayClosed,
   minutesToTime,
   topics,
   timeToMinutes,
 } from "./calendar-data";
+import { renderTemplate } from "./i18n/render-template";
+
+export type CalendarGridLabels = {
+  gridCompleted: string;
+  gridYourBooking: string;
+  gridPast: string;
+  gridBooked: string;
+  gridOpen: string;
+  gridLocked: string;
+  gridSelectTime: string;
+  gridViewOnly: string;
+  gridSelectedTime: string;
+  gridTopicLabel: string;
+  gridCourseLabel: string;
+  gridReservedAs: string;
+  gridFullNameLabel: string;
+  gridWechatLabel: string;
+  gridMissing: string;
+  gridIdentityHelp: string;
+  gridConfirmDetails: string;
+  gridNameWechatNote: string;
+  gridErrConfirmIdentity: string;
+  gridErrIdentityRequired: string;
+  gridErrLoginAgain: string;
+  gridErrSlotNotGenerated: string;
+  gridErrReserveFailed: string;
+  gridSuccessReserved: string;
+  gridErrNetwork: string;
+  gridConfirmFinal: string;
+  gridReserving: string;
+  gridYesReserve: string;
+  gridGoBack: string;
+  gridReserveThisSlot: string;
+  gridBookedSlot: string;
+  gridStudentLabel: string;
+  gridNotAvailable: string;
+  gridClose: string;
+  gridReservationDetailsAria: string;
+};
+
+const DEFAULT_LABELS: CalendarGridLabels = {
+  gridCompleted: "✓ Completed",
+  gridYourBooking: "✓ Your booking",
+  gridPast: "Past",
+  gridBooked: "Booked",
+  gridOpen: "Open",
+  gridLocked: "Locked",
+  gridSelectTime: "Select time",
+  gridViewOnly: "View only",
+  gridSelectedTime: "Selected time",
+  gridTopicLabel: "Topic",
+  gridCourseLabel: "Course",
+  gridReservedAs: "Reserved as",
+  gridFullNameLabel: "Full name",
+  gridWechatLabel: "WeChat ID",
+  gridMissing: "Missing",
+  gridIdentityHelp: "Can't edit here. If you want to modify them, use the **View full information** button.",
+  gridConfirmDetails: "Confirm these details for my reservation.",
+  gridNameWechatNote: "Name and WeChat come from your account.",
+  gridErrConfirmIdentity: "Please confirm your full name and WeChat ID before reserving.",
+  gridErrIdentityRequired: "Your full name and WeChat ID are required before booking.",
+  gridErrLoginAgain: "Please log in again before reserving a slot.",
+  gridErrSlotNotGenerated: "This slot has not been generated in the database yet.",
+  gridErrReserveFailed: "Could not reserve this slot.",
+  gridSuccessReserved: "Reserved. Your slot is saved.",
+  gridErrNetwork: "Could not reach the reservation server.",
+  gridConfirmFinal:
+    "This booking is **final** — you won't be able to change or move it yourself. Please double-check the **day, time, topic, and course** below.",
+  gridReserving: "Reserving...",
+  gridYesReserve: "Yes, reserve it",
+  gridGoBack: "Go back",
+  gridReserveThisSlot: "Reserve this slot",
+  gridBookedSlot: "Booked slot",
+  gridStudentLabel: "Student",
+  gridNotAvailable: "N/A",
+  gridClose: "Close",
+  gridReservationDetailsAria: "Reservation details",
+};
 
 export type MyReservation = {
   dayKey: string;
@@ -50,6 +127,7 @@ type Props = {
     fullName: string | null;
     wechat: string | null;
   };
+  labels?: Partial<CalendarGridLabels>;
 };
 
 export function CalendarGrid({
@@ -61,7 +139,9 @@ export function CalendarGrid({
   isPublicView = false,
   disablePastDays = false,
   studentIdentity,
+  labels,
 }: Props) {
+  const t = { ...DEFAULT_LABELS, ...labels };
   const router = useRouter();
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
@@ -155,11 +235,11 @@ export function CalendarGrid({
   async function reserveSelectedSlot() {
     if (!selectedSlot) return;
     if (!identityConfirmed) {
-      setSubmitError("Please confirm your full name and WeChat ID before reserving.");
+      setSubmitError(t.gridErrConfirmIdentity);
       return;
     }
     if (!hasReservationIdentity) {
-      setSubmitError("Your full name and WeChat ID are required before booking.");
+      setSubmitError(t.gridErrIdentityRequired);
       return;
     }
 
@@ -174,7 +254,7 @@ export function CalendarGrid({
     } = await supabase.auth.getSession();
 
     if (sessionError || !session?.access_token) {
-      setSubmitError("Please log in again before reserving a slot.");
+      setSubmitError(t.gridErrLoginAgain);
       setSubmitting(false);
       return;
     }
@@ -188,7 +268,7 @@ export function CalendarGrid({
       .maybeSingle();
 
     if (slotError || !slotRow?.id) {
-      setSubmitError("This slot has not been generated in the database yet.");
+      setSubmitError(t.gridErrSlotNotGenerated);
       setSubmitting(false);
       return;
     }
@@ -216,17 +296,17 @@ export function CalendarGrid({
       const result = await response.json().catch(() => null);
 
       if (!response.ok) {
-        setSubmitError(result?.detail ?? "Could not reserve this slot.");
+        setSubmitError(result?.detail ?? t.gridErrReserveFailed);
         return;
       }
 
-      setSubmitMessage("Reserved. Your slot is saved.");
+      setSubmitMessage(t.gridSuccessReserved);
       setSelectedSlotId(null);
       // Re-render the server component so the new reservation is reflected in
       // the grid (marked "mine") and the booking limits lock accordingly.
       router.refresh();
     } catch {
-      setSubmitError("Could not reach the reservation server.");
+      setSubmitError(t.gridErrNetwork);
     } finally {
       setSubmitting(false);
     }
@@ -259,11 +339,9 @@ export function CalendarGrid({
                 const isMine = Boolean(mine);
                 const isBooked = bookedSlotKeys.includes(`${slot.dayKey} ${slot.start}`);
                 const isPastDay = disablePastDays && slot.dayKey < todayKey;
-                // TEMPORARY HOLIDAY CLOSE (remove after 2027-01-01)
-                const isHoliday = isHolidayClosed(slot.dayKey);
                 const dayLocked = !isMine && reservedDays.has(slot.dayKey);
                 const lockedOut = !isMine && (weekLocked || dayLocked || isBooked);
-                const selectable = canBook && !isPastDay && !isHoliday && !isMine && !lockedOut;
+                const selectable = canBook && !isPastDay && !isMine && !lockedOut;
                 
                 // Get reservation info if slot is booked
                 const slotKey = `${slot.dayKey} ${slot.start}`;
@@ -274,33 +352,31 @@ export function CalendarGrid({
                 const label = mine
                   ? mine.examType
                   : isBooked && isPublicView && bookedReservation
-                    ? bookedReservation.student_name || "Booked"
+                    ? bookedReservation.student_name || t.gridBooked
                     : slot.flexible
                       ? "TEF / TCF"
                       : slot.examType;
 
                 const statusText = isMine
                   ? isPastDay
-                    ? "✓ Completed"
-                    : "✓ Your booking"
+                    ? t.gridCompleted
+                    : t.gridYourBooking
                   : isPastDay
-                    ? "Past"
+                    ? t.gridPast
                   : isBooked && isPublicView && bookedReservation
                     ? `${bookedReservation.exam_type} · ${bookedReservation.topic}`
                   : isBooked
-                    ? "Booked"
-                  : isHoliday
-                    ? "Holiday closed"
+                    ? t.gridBooked
                   : !editable
-                    ? "Open"
+                    ? t.gridOpen
                   : lockedOut
-                    ? "Locked"
+                    ? t.gridLocked
                   : canBook
-                    ? "Select time"
-                  : "View only";
+                    ? t.gridSelectTime
+                  : t.gridViewOnly;
 
                 const publicViewBooked = isBooked && isPublicView && !isPastDay;
-                const classNames = `calendar-slot ${isSelected ? "is-selected" : ""} ${isPastDay ? "is-past-day" : ""} ${isPastDay && isMine ? "is-completed-booking" : ""} ${isMine ? "is-mine" : ""} ${publicViewBooked ? "admin-slot is-reserved" : isBooked ? "is-booked" : ""} ${(lockedOut || isHoliday) && !isBooked ? "is-locked" : ""}`;
+                const classNames = `calendar-slot ${isSelected ? "is-selected" : ""} ${isPastDay ? "is-past-day" : ""} ${isPastDay && isMine ? "is-completed-booking" : ""} ${isMine ? "is-mine" : ""} ${publicViewBooked ? "admin-slot is-reserved" : isBooked ? "is-booked" : ""} ${lockedOut && !isBooked ? "is-locked" : ""}`;
 
                 return (
                   <button
@@ -343,19 +419,19 @@ export function CalendarGrid({
         <div
           className="booking-popover"
           role="dialog"
-          aria-label="Reservation details"
+          aria-label={t.gridReservationDetailsAria}
           ref={popoverRef}
         >
           <div className="booking-popover-body">
             <div className="booking-fields">
               <div>
-                <p className="popover-kicker">Selected time</p>
+                <p className="popover-kicker">{t.gridSelectedTime}</p>
                 <h2>
                   {dayLabel(selectedSlot.date)} · {selectedSlot.start}
                 </h2>
               </div>
               <label className="field compact-field">
-                <span className="label">Topic</span>
+                <span className="label">{t.gridTopicLabel}</span>
                 <select className="input" value={topic} onChange={(e) => setTopic(e.target.value as Topic)}>
                   {topics.map((item) => (
                     <option key={item}>{item}</option>
@@ -363,7 +439,7 @@ export function CalendarGrid({
                 </select>
               </label>
               <label className="field compact-field">
-                <span className="label">Course</span>
+                <span className="label">{t.gridCourseLabel}</span>
                 <select
                   className="input"
                   value={selectedSlot.flexible ? examType : selectedSlot.examType ?? examType}
@@ -378,21 +454,18 @@ export function CalendarGrid({
             </div>
 
             <aside className="reservation-identity-card">
-              <p className="popover-kicker">Reserved as</p>
+              <p className="popover-kicker">{t.gridReservedAs}</p>
               <dl>
                 <div>
-                  <dt>Full name</dt>
-                  <dd>{studentIdentity?.fullName || "Missing"}</dd>
+                  <dt>{t.gridFullNameLabel}</dt>
+                  <dd>{studentIdentity?.fullName || t.gridMissing}</dd>
                 </div>
                 <div>
-                  <dt>WeChat ID</dt>
-                  <dd>{studentIdentity?.wechat || "Missing"}</dd>
+                  <dt>{t.gridWechatLabel}</dt>
+                  <dd>{studentIdentity?.wechat || t.gridMissing}</dd>
                 </div>
               </dl>
-              <p className="identity-help">
-                Can&apos;t edit here. If you want to modify them, use the{" "}
-                <strong>View full information</strong> button.
-              </p>
+              <p className="identity-help">{renderTemplate(t.gridIdentityHelp)}</p>
               <label className="confirm-identity-row">
                 <input
                   type="checkbox"
@@ -400,13 +473,13 @@ export function CalendarGrid({
                   onChange={(event) => setIdentityConfirmed(event.target.checked)}
                   disabled={!hasReservationIdentity}
                 />
-                Confirm these details for my reservation.
+                {t.gridConfirmDetails}
               </label>
             </aside>
           </div>
 
           <div className="identity-preview">
-            <span>Name and WeChat come from your account.</span>
+            <span>{t.gridNameWechatNote}</span>
             <strong>
               {selectedSlot.flexible ? examType : selectedSlot.examType} · {topic}
             </strong>
@@ -415,16 +488,12 @@ export function CalendarGrid({
           {submitMessage && <div className="alert alert-success compact-alert">{submitMessage}</div>}
 
           {confirming ? (
-            <div className="reserve-confirm" role="alertdialog" aria-label="Confirm reservation">
+            <div className="reserve-confirm" role="alertdialog" aria-label={t.gridReservationDetailsAria}>
               <p className="reserve-confirm-text">
                 <span className="reserve-confirm-mark" aria-hidden="true">
                   !
                 </span>
-                <span>
-                  This booking is <strong>final</strong> — you won&apos;t be able to
-                  change or move it yourself. Please double-check the{" "}
-                  <strong>day, time, topic, and course</strong> below.
-                </span>
+                <span>{renderTemplate(t.gridConfirmFinal)}</span>
               </p>
               <p className="reserve-confirm-summary">
                 {dayLabel(selectedSlot.date)} · {selectedSlot.start} —{" "}
@@ -437,7 +506,7 @@ export function CalendarGrid({
                   onClick={reserveSelectedSlot}
                   disabled={submitting}
                 >
-                  {submitting ? "Reserving..." : "Yes, reserve it"}
+                  {submitting ? t.gridReserving : t.gridYesReserve}
                 </button>
                 <button
                   className="reserve-confirm-back"
@@ -445,7 +514,7 @@ export function CalendarGrid({
                   onClick={() => setConfirming(false)}
                   disabled={submitting}
                 >
-                  Go back
+                  {t.gridGoBack}
                 </button>
               </div>
             </div>
@@ -456,7 +525,7 @@ export function CalendarGrid({
               onClick={() => setConfirming(true)}
               disabled={!identityConfirmed || !hasReservationIdentity}
             >
-              Reserve this slot
+              {t.gridReserveThisSlot}
             </button>
           )}
         </div>
@@ -466,13 +535,13 @@ export function CalendarGrid({
         <div
           className="booking-popover"
           role="dialog"
-          aria-label="Reservation details"
+          aria-label={t.gridReservationDetailsAria}
           ref={popoverRef}
         >
           <div className="booking-popover-body">
             <div className="booking-fields">
               <div>
-                <p className="popover-kicker">Booked slot</p>
+                <p className="popover-kicker">{t.gridBookedSlot}</p>
                 <h2>
                   {dayLabel(new Date(Date.UTC(
                     parseInt(selectedReservationInfo.slot_date.split("-")[0]),
@@ -483,13 +552,13 @@ export function CalendarGrid({
                 </h2>
               </div>
               <div className="field compact-field">
-                <span className="label">Topic</span>
+                <span className="label">{t.gridTopicLabel}</span>
                 <div className="input" style={{ padding: "0.625rem 0.75rem", background: "#f5f5f5" }}>
                   {selectedReservationInfo.topic}
                 </div>
               </div>
               <div className="field compact-field">
-                <span className="label">Course</span>
+                <span className="label">{t.gridCourseLabel}</span>
                 <div className="input" style={{ padding: "0.625rem 0.75rem", background: "#f5f5f5" }}>
                   {selectedReservationInfo.exam_type}
                 </div>
@@ -497,11 +566,11 @@ export function CalendarGrid({
             </div>
 
             <aside className="reservation-identity-card">
-              <p className="popover-kicker">Student</p>
+              <p className="popover-kicker">{t.gridStudentLabel}</p>
               <dl>
                 <div>
-                  <dt>Full name</dt>
-                  <dd>{selectedReservationInfo.student_name || "N/A"}</dd>
+                  <dt>{t.gridFullNameLabel}</dt>
+                  <dd>{selectedReservationInfo.student_name || t.gridNotAvailable}</dd>
                 </div>
               </dl>
             </aside>
@@ -515,7 +584,7 @@ export function CalendarGrid({
               setSelectedSlotId(null);
             }}
           >
-            Close
+            {t.gridClose}
           </button>
         </div>
       )}

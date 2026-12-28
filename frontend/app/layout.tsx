@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Jiarui Online Study Platform",
-  description: "Book exam-prep",
+  description: "Jiarui education online study platform for students and teachers.",
   icons: {
     icon: "/jiarui.png",
   },

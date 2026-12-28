@@ -79,8 +79,8 @@ $$;
 -- Auto-create a student profile when a Supabase Auth user is created.
 -- Registration metadata (full_name/phone/wechat) is passed at signup; the
 -- UNIQUE indexes above reject duplicate phone/wechat/email (PROJECT_SPEC §3).
--- access_expires_at is set server-side to now() + 1 year — never trusted from
--- the client (PROJECT_SPEC §10).
+-- access_expires_at is left NULL (no expiry) for every new student — never
+-- trusted from the client (PROJECT_SPEC §10).
 -- ---------------------------------------------------------------------------
 create or replace function public.handle_new_user()
 returns trigger
@@ -97,7 +97,7 @@ begin
     new.raw_user_meta_data ->> 'phone',
     new.raw_user_meta_data ->> 'wechat',
     'student',
-    now() + interval '1 year'
+    null
   );
   return new;
 end;

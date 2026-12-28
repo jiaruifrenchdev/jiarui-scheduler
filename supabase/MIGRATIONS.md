@@ -12,6 +12,10 @@ implements PROJECT_SPEC §3 (students), §4 (slots), §5 (booking limits), §6
 | 2 | `migrations/20260606000002_profiles.sql` | `profiles` table, unique indexes, `is_admin()`, signup→profile trigger, privileged-column guard, RLS |
 | 3 | `migrations/20260606000003_time_slots.sql` | `time_slots` table + RLS |
 | 4 | `migrations/20260606000004_reservations.sql` | `reservations` table, slot_date/created_at trigger, the two partial unique indexes, RLS |
+| 5 | `migrations/20260606000005_registration_conflicts.sql` | `registration_conflicts()` RPC for specific pre-signup errors |
+| 6 | `migrations/20260606000006_flexible_friday_slots.sql` | Friday flexible-exam-type slot support |
+| 7 | `migrations/20260606000007_no_student_access_expiry.sql` | `handle_new_user()` now leaves `access_expires_at` NULL for new students (was `now() + 1 year`) |
+| 8 | `migrations/20260606000008_attendance_homework_records.sql` | Documents the (hand-created) `attendance_records` / `homework_records` tables (one row per course/student/session; free-text `class_num`/`homework_num` + `status` columns) |
 
 Migrations are forward-only and idempotent (`if not exists`, `drop ... if exists`
 before `create policy`, `create or replace`), so re-running the set is safe.
@@ -49,8 +53,10 @@ Or paste each file, in order, into the Supabase dashboard SQL editor.
   unique. Duplicate phone/wechat/email at signup raise a unique violation the
   backend turns into a clear error.
 
-- **Access window (§3).** The signup trigger sets `access_expires_at = now() + 1
-  year` for students. Admins have `access_expires_at = NULL` (no expiry).
+- **Access window (§3).** The signup trigger leaves `access_expires_at = NULL`
+  for every new student (migration 7 — previously `now() + 1 year`), same as
+  admins, so nobody auto-expires. `require_active_user` still enforces the
+  window when a value IS set (e.g. an admin manually setting an expiry later).
 
 - **One reservation per slot & one per day (§5) are PARTIAL unique indexes on
   `status = 'active'`:**
